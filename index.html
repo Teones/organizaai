@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OrganizaAí</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap">
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="marca">
+      <span class="logo">OrganizaAí</span>
+      <span class="loja">Loja Modelo</span>
+    </div>
+    <nav class="abas">
+      <button type="button" class="aba" data-aba="produtos" aria-pressed="true">Produtos</button>
+      <button type="button" class="aba" data-aba="venda" aria-pressed="false">Venda</button>
+      <button type="button" class="aba" data-aba="caixa" aria-pressed="false">Caixa</button>
+    </nav>
+  </header>
+
+  <main>
+    <div id="tela-produtos" class="tela colunas">
+      <section class="principal">
+        <div class="titulo">
+          <h1>Produtos e estoque</h1>
+          <span id="aviso-estoque" class="repor"></span>
+        </div>
+        <div id="sem-produtos" class="cartao">
+          <p class="vazio">Nenhum produto cadastrado.</p>
+          <button type="button" id="carregar-exemplo" class="botao-principal">Carregar exemplo</button>
+        </div>
+        <div id="com-produtos" class="cartao tabela" hidden>
+          <table>
+            <thead><tr><th scope="col">Produto</th><th scope="col">Estoque</th><th scope="col">Ações</th></tr></thead>
+            <tbody id="lista-produtos"></tbody>
+          </table>
+        </div>
+      </section>
+      <section id="painel" class="cartao lateral">
+        <h2 id="painel-titulo">Novo produto</h2>
+        <form id="form-painel" autocomplete="off" novalidate>
+          <div id="campos-produto" class="campos">
+            <label>Nome<input id="nome" type="text"></label>
+            <label>Preço de venda (R$)<input id="preco" type="text" inputmode="decimal"></label>
+            <label id="campo-qtd">Quantidade inicial<input id="qtd" type="text" inputmode="numeric"></label>
+            <label>Estoque mínimo<input id="min" type="text" inputmode="numeric"></label>
+          </div>
+          <div id="campos-mov" class="campos" hidden>
+            <span id="mov-info" class="vazio"></span>
+            <label>Quantidade de unidades<input id="mov" type="text" inputmode="numeric"></label>
+          </div>
+          <span id="erro" class="erro" role="alert"></span>
+          <button type="submit" id="salvar" class="botao-principal">Cadastrar</button>
+          <button type="button" id="voltar" class="botao" hidden>Voltar</button>
+          <button type="button" id="excluir" class="botao perigo" hidden>Excluir produto</button>
+          <span id="aviso" class="sucesso" role="status"></span>
+        </form>
+      </section>
+    </div>
+
+    <div id="tela-venda" class="tela colunas" hidden>
+      <section class="principal">
+        <h1>Nova venda</h1>
+        <div id="sem-venda" class="cartao">
+          <p class="vazio">Nenhum produto para vender.</p>
+        </div>
+        <div id="lista-venda" class="produtos-venda"></div>
+      </section>
+      <section id="carrinho" class="cartao lateral carrinho">
+        <h2>Itens da venda</h2>
+        <p id="carrinho-vazio" class="vazio">Nenhum item. Adicione um produto.</p>
+        <div id="itens-carrinho"></div>
+        <div class="pagamento">
+          <span>Forma de pagamento</span>
+          <div class="formas">
+            <button type="button" class="forma" data-forma="Pix" aria-pressed="true">Pix</button>
+            <button type="button" class="forma" data-forma="Dinheiro" aria-pressed="false">Dinheiro</button>
+            <button type="button" class="forma" data-forma="Cartão" aria-pressed="false">Cartão</button>
+          </div>
+        </div>
+        <div class="total">
+          <span>Total</span>
+          <strong id="total-venda">R$ 0,00</strong>
+        </div>
+        <button type="button" id="finalizar" class="botao-principal" disabled>Finalizar venda</button>
+        <span id="mensagem-venda" class="sucesso" role="status"></span>
+      </section>
+      <a id="atalho" class="atalho" href="#carrinho" hidden></a>
+    </div>
+
+    <div id="tela-caixa" class="tela" hidden>
+      <h1>Caixa de hoje</h1>
+      <div class="resumo">
+        <div class="cartao"><span>Total do dia</span><strong id="total-dia">R$ 0,00</strong></div>
+        <div class="cartao"><span>Pix</span><strong id="total-pix">R$ 0,00</strong></div>
+        <div class="cartao"><span>Dinheiro</span><strong id="total-dinheiro">R$ 0,00</strong></div>
+        <div class="cartao"><span>Cartão</span><strong id="total-cartao">R$ 0,00</strong></div>
+      </div>
+      <span id="aviso-caixa" class="sucesso" role="status"></span>
+      <div id="sem-vendas" class="cartao">
+        <p class="vazio">Nenhuma venda hoje.</p>
+      </div>
+      <div id="com-vendas" class="cartao tabela" hidden>
+        <table>
+          <thead><tr><th scope="col">Hora</th><th scope="col">Itens</th><th scope="col">Valor</th><th scope="col">Ação</th></tr></thead>
+          <tbody id="lista-vendas"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <footer class="rodape">
+    <span>Backup dos dados</span>
+    <div class="acoes">
+      <button type="button" id="exportar" class="botao">Exportar</button>
+      <button type="button" id="importar" class="botao">Importar</button>
+      <button type="button" id="desistir" class="botao" hidden>Desistir</button>
+    </div>
+    <input type="file" id="arquivo" accept=".json,application/json" hidden>
+    <span id="erro-backup" class="erro" role="alert"></span>
+    <span id="aviso-backup" class="sucesso" role="status"></span>
+  </footer>
+
+  <script src="dados.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
