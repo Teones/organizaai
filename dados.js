@@ -251,10 +251,20 @@ function situacao(produto) {
   return 'Normal';
 }
 
+// Próximo id livre de uma lista (maior id + 1).
+function proximoId(lista) {
+  return lista.reduce((maior, item) => Math.max(maior, item.id), 0) + 1;
+}
+
 // Tira qtd unidades do produto pelo FEFO e devolve { usados, custoTotal }.
 // Se o vendável não bastar, não mexe em nada e devolve null.
 function saidaFefo(produtoId, qtd) {
-  const candidatos = lotesDe(produtoId).filter(vendavel).sort(fefo);
+  return saidaFefoEm(dados.lotes, produtoId, qtd);
+}
+
+// O mesmo, sobre uma lista de lotes qualquer (usado também pelo exemplo).
+function saidaFefoEm(lotes, produtoId, qtd) {
+  const candidatos = lotes.filter((l) => l.produtoId === produtoId).filter(vendavel).sort(fefo);
   if (candidatos.reduce((soma, l) => soma + l.qtd, 0) < qtd) return null;
   let falta = qtd;
   let custoTotal = 0;
@@ -294,40 +304,67 @@ function devolverVenda(venda) {
 }
 
 // ---------- Exemplo ----------
-// Provisório: o gerador novo (datas relativas, lotes, 30 dias de vendas) vem na etapa 7.
-// Por enquanto devolve o exemplo antigo já migrado para v2.
+// Provisório: 7 produtos com lotes variados (vencido, vence logo, sem validade, só vencido,
+// sem lote) para ver os alertas. O gerador completo de 30 dias vem na etapa 7.
+// Datas sempre relativas a hoje.
 
 function dadosDeExemplo() {
+  const hoje = hojeIso();
+  const em = (n) => somarDias(hoje, n);
   const produtos = [
-    { id: 1, nome: 'Brigadeiro', categoria: 'Doces', preco: 350, qtd: 50, min: 10 },
-    { id: 2, nome: 'Brownie', categoria: 'Doces', preco: 800, qtd: 8, min: 15 },
-    { id: 3, nome: 'Bolo de pote', categoria: 'Bolos', preco: 1200, qtd: 0, min: 10 },
-    { id: 4, nome: 'Trufa', categoria: 'Doces', preco: 400, qtd: 32, min: 10 },
-    { id: 5, nome: 'Cookie', categoria: 'Doces', preco: 500, qtd: 12, min: 15 },
+    { id: 1, nome: 'Brigadeiro', categoria: 'Doces', preco: 350, min: 10 },
+    { id: 2, nome: 'Brownie', categoria: 'Doces', preco: 800, min: 15 },
+    { id: 3, nome: 'Bolo de pote', categoria: 'Bolos', preco: 1200, min: 10 },
+    { id: 4, nome: 'Trufa', categoria: 'Doces', preco: 400, min: 10 },
+    { id: 5, nome: 'Cookie', categoria: 'Doces', preco: 500, min: 15 },
+    { id: 6, nome: 'Coxinha', categoria: 'Salgados', preco: 700, min: 10 },
+    { id: 7, nome: 'Pão de queijo', categoria: 'Salgados', preco: 300, min: 20 },
+  ].map((p) => ({ ...p, arquivado: false }));
+
+  // Estoque antes das vendas de hoje. A coxinha fica sem lote (esgotada).
+  const lotes = [
+    { id: 1, produtoId: 1, qtd: 24, custo: 120, validade: em(3), entrada: em(-9) },
+    { id: 2, produtoId: 1, qtd: 30, custo: 125, validade: em(12), entrada: em(-2) },
+    { id: 3, produtoId: 2, qtd: 10, custo: 340, validade: em(6), entrada: em(-4) },
+    { id: 4, produtoId: 3, qtd: 6, custo: 550, validade: em(-2), entrada: em(-12) },
+    { id: 5, produtoId: 4, qtd: 33, custo: 180, validade: em(40), entrada: em(-6) },
+    { id: 6, produtoId: 5, qtd: 14, custo: 210, validade: em(25), entrada: em(-5) },
+    { id: 7, produtoId: 7, qtd: 40, custo: 100, validade: null, entrada: em(-8) },
   ];
 
+  // Vendas de hoje: a saída sai dos lotes pelo FEFO, como no app.
   function venda(id, hora, minuto, forma, itens) {
-    const data = new Date();
-    data.setHours(hora, minuto, 0, 0);
+    const quando = new Date();
+    quando.setHours(hora, minuto, 0, 0);
     return {
       id,
-      data: data.toISOString(),
+      quando: quando.toISOString(),
       forma,
       cancelada: false,
       itens: itens.map(([produtoId, qtd]) => {
         const produto = produtos.find((p) => p.id === produtoId);
-        return { produtoId, nome: produto.nome, preco: produto.preco, qtd };
+        const saida = saidaFefoEm(lotes, produtoId, qtd);
+        return { produtoId, nome: produto.nome, qtd, preco: produto.preco, custoTotal: saida.custoTotal, lotes: saida.usados };
       }),
     };
   }
+  const v1 = venda(1, 9, 18, 'Dinheiro', [[5, 2]]);
+  const v2 = venda(2, 11, 5, 'Pix', [[1, 4], [4, 1]]);
+  const v3 = venda(3, 14, 32, 'Cartão', [[2, 2]]);
 
-  const vendas = [
-    venda(3, 14, 32, 'Cartão', [[2, 2]]),
-    venda(2, 11, 5, 'Pix', [[1, 4], [4, 1]]),
-    venda(1, 9, 18, 'Dinheiro', [[5, 2]]),
-  ];
+  function perda(id, dias, produtoId, qtd, custo, motivo) {
+    const dia = lerData(em(dias));
+    dia.setHours(10, 0, 0, 0);
+    return { id, quando: dia.toISOString(), produtoId, qtd, custoTotal: qtd * custo, motivo };
+  }
 
-  return migrar({ produtos, vendas });
+  return {
+    versao: VERSAO,
+    produtos,
+    lotes,
+    vendas: [v3, v2, v1], // a mais recente vem primeiro
+    perdas: [perda(1, -5, 3, 4, 550, 'Vencido'), perda(2, -12, 2, 2, 340, 'Danificado')],
+  };
 }
 
 function carregarExemplo() {

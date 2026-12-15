@@ -23,6 +23,11 @@ function real(centavos) {
   return (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+// Centavos no formato de campo de formulário: "1.250,50".
+function paraCampo(centavos) {
+  return (centavos / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+}
+
 // ---------- Leitura do que foi digitado ----------
 
 // Aceita "1.250,50", "1250,5", "1250.50" ou "8". Devolve centavos, ou NaN se inválido.
@@ -42,13 +47,9 @@ function lerInteiro(texto) {
   return /^\d{1,9}$/.test(valor) ? Number(valor) : NaN;
 }
 
-// ---------- Lista de produtos ----------
+// ---------- Textos e elementos ----------
 
-function situacao(produto) {
-  if (produto.qtd === 0) return ['Esgotado', 'esgotado'];
-  if (produto.qtd <= produto.min) return ['Estoque baixo', 'baixo'];
-  return ['Normal', 'normal'];
-}
+const $ = (id) => document.getElementById(id);
 
 // Cria um elemento com texto (nunca interpreta o texto como HTML).
 function elemento(tag, texto, classe) {
@@ -58,93 +59,241 @@ function elemento(tag, texto, classe) {
   return novo;
 }
 
+function botaoDe(texto, classe, aoClicar) {
+  const botao = elemento('button', texto, classe);
+  botao.type = 'button';
+  botao.addEventListener('click', aoClicar);
+  return botao;
+}
+
+function plural(n, singular, varios) {
+  return n + ' ' + (n === 1 ? singular : varios);
+}
+
+// 'AAAA-MM-DD' -> 'dd/mm/aa' (só texto, sem Date).
+function dma(iso) {
+  return iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(2, 4);
+}
+
+function dm(iso) {
+  return iso.slice(8, 10) + '/' + iso.slice(5, 7);
+}
+
+function capitalizar(texto) {
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+// Selo de validade: ok (longe), perto (até 30 dias), venc (vencido) ou sem.
+function infoValidade(validade) {
+  if (!validade) return { k: 'sem', texto: 'Sem validade' };
+  const d = diasAte(validade);
+  if (d < 0) return { k: 'venc', texto: d === -1 ? 'Venceu ontem' : 'Vencido há ' + (-d) + ' dias' };
+  if (d === 0) return { k: 'perto', texto: 'Vence hoje' };
+  if (d <= DIAS_ALERTA) return { k: 'perto', texto: d === 1 ? 'Vence amanhã' : 'Vence em ' + d + ' dias' };
+  return { k: 'ok', texto: 'Vence em ' + d + ' dias' };
+}
+
+const CLASSE_SITUACAO = { 'Normal': 'normal', 'Estoque baixo': 'baixo', 'Esgotado': 'esgotado', 'Só vencido': 'esgotado' };
+
+// Produtos que aparecem nas telas (arquivados somem; o arquivar chega na etapa 3b).
+function produtosAtivos() {
+  return dados.produtos.filter((p) => !p.arquivado);
+}
+
+// ---------- Lista de produtos ----------
+
 function linhaProduto(produto) {
   const linha = document.createElement('tr');
+  const e = estoqueDe(produto.id);
+  const lotes = lotesDe(produto.id).filter((l) => l.qtd > 0);
 
   linha.insertCell().append(
     elemento('strong', produto.nome),
-    elemento('span', real(produto.preco) + ' · mín. ' + produto.min, 'detalhe'),
+    elemento('span', produto.categoria + ' · ' + real(produto.preco), 'detalhe'),
   );
 
-  const [rotulo, classe] = situacao(produto);
+  const sit = situacao(produto);
+  const celulaEstoque = linha.insertCell();
+  celulaEstoque.append(
+    elemento('strong', e.vendavel + ' un.'),
+    elemento('span', sit, 'situacao ' + CLASSE_SITUACAO[sit]),
+  );
+  if (e.vencido > 0) celulaEstoque.append(elemento('span', '+ ' + e.vencido + ' vencidas', 'texto-perigo'));
+  // Preço abaixo do custo do lote mais recente.
+  const recente = lotes.slice().sort((a, b) => (a.entrada === b.entrada ? b.id - a.id : a.entrada < b.entrada ? 1 : -1))[0];
+  if (recente && produto.preco < recente.custo) celulaEstoque.append(elemento('span', 'Preço abaixo do custo', 'texto-perigo'));
+
+  // Validade do lote que vence primeiro (pode ser um já vencido).
+  const proximo = lotes.filter((l) => l.validade).sort(fefo)[0];
+  const info = infoValidade(proximo ? proximo.validade : null);
   linha.insertCell().append(
-    elemento('strong', produto.qtd + ' un.'),
-    elemento('span', rotulo, 'situacao ' + classe),
+    elemento('span', info.texto, 'situacao ' + info.k),
+    elemento('span', proximo ? 'lote de ' + dma(proximo.validade) : '', 'detalhe'),
   );
 
   const acoes = elemento('div', '', 'acoes');
-  [['Entrada', 'entrada'], ['Perda', 'perda'], ['Editar', 'editar']].forEach(([texto, tipo]) => {
-    const botao = elemento('button', texto, 'botao');
-    botao.type = 'button';
-    botao.addEventListener('click', () => abrirPainel(tipo, produto.id));
-    acoes.append(botao);
-  });
+  acoes.append(
+    botaoDe('Novo lote', 'botao', () => abrirPainel('lote', produto.id)),
+    botaoDe('Lotes', 'botao', () => abrirPainel('lotes', produto.id)),
+    botaoDe('Editar', 'botao', () => abrirPainel('editar', produto.id)),
+  );
   linha.insertCell().append(acoes);
-
   return linha;
+}
+
+// Faixa de resumo no topo de Produtos.
+function desenharAlertas() {
+  const ativos = produtosAtivos();
+  const ids = new Set(ativos.map((p) => p.id));
+  const lotes = dados.lotes.filter((l) => l.qtd > 0 && ids.has(l.produtoId));
+  const vencidos = lotes.filter((l) => infoValidade(l.validade).k === 'venc').length;
+  const perto = lotes.filter((l) => infoValidade(l.validade).k === 'perto').length;
+  const repor = ativos.filter((p) => situacao(p) !== 'Normal').length;
+
+  const alertas = [];
+  if (vencidos) alertas.push([plural(vencidos, 'lote vencido', 'lotes vencidos'), 'perigo']);
+  if (perto) alertas.push([plural(perto, 'lote vence', 'lotes vencem') + ' em até 30 dias', 'atencao']);
+  if (repor) alertas.push([plural(repor, 'produto', 'produtos') + ' para repor', 'atencao']);
+  if (!alertas.length && ativos.length) alertas.push(['Tudo em dia', 'ok']);
+  $('alertas').replaceChildren(...alertas.map(([texto, classe]) => elemento('span', texto, 'alerta ' + classe)));
 }
 
 // Atualiza a tela com o que está salvo.
 function desenhar() {
-  const temProdutos = dados.produtos.length > 0;
-  document.getElementById('sem-produtos').hidden = temProdutos;
-  document.getElementById('com-produtos').hidden = !temProdutos;
-  document.getElementById('carregar-exemplo').hidden = !appVazio();
-  document.getElementById('lista-produtos').replaceChildren(...dados.produtos.map(linhaProduto));
-
-  const repor = dados.produtos.filter((p) => p.qtd <= p.min).length;
-  document.getElementById('aviso-estoque').textContent =
-    repor === 0 ? '' : repor + (repor === 1 ? ' produto para repor' : ' produtos para repor');
-
+  const ativos = produtosAtivos();
+  $('sem-produtos').hidden = ativos.length > 0;
+  $('com-produtos').hidden = ativos.length === 0;
+  $('carregar-exemplo').hidden = !appVazio();
+  $('lista-produtos').replaceChildren(...ativos.map(linhaProduto));
+  desenharAlertas();
   desenharVenda();
   desenharCaixa();
 }
 
-// ---------- Painel lateral: novo, editar, entrada e perda ----------
+// ---------- Painel lateral: produto, lotes, perda ----------
 
-const $ = (id) => document.getElementById(id);
-
-// Qual formulário está aberto e para qual produto.
-let painel = { tipo: 'novo', id: null };
-let confirmarExclusao = false;
+// Qual formulário está aberto. tipos: novo, editar, lote, lotes, editlote, perda.
+let painel = { tipo: 'novo', id: null, loteId: null, deLotes: false };
+let confirmarDescarte = false;
+let catEscolhida = '';
+let criandoCat = false;
 
 function produtoDoPainel() {
   return dados.produtos.find((p) => p.id === painel.id);
 }
 
-function abrirPainel(tipo, id = null) {
-  painel = { tipo, id };
-  confirmarExclusao = false;
+function loteDoPainel() {
+  return dados.lotes.find((l) => l.id === painel.loteId);
+}
+
+function categorias() {
+  const nomes = [...new Set(dados.produtos.map((p) => p.categoria))];
+  return nomes.sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+function desenharCategorias() {
+  const chip = (nome, ativa, aoClicar) => {
+    const botao = botaoDe(nome, 'chip', aoClicar);
+    botao.setAttribute('aria-pressed', ativa);
+    return botao;
+  };
+  const botoes = categorias().map((c) => chip(c, !criandoCat && catEscolhida === c, () => {
+    catEscolhida = c;
+    criandoCat = false;
+    $('erro').textContent = '';
+    desenharCategorias();
+  }));
+  botoes.push(chip('+ Nova categoria', criandoCat, () => {
+    criandoCat = !criandoCat;
+    $('erro').textContent = '';
+    desenharCategorias();
+  }));
+  $('cats-form').replaceChildren(...botoes);
+  $('campo-cat-nova').hidden = !criandoCat;
+}
+
+function linhaLote(lote) {
+  const info = infoValidade(lote.validade);
+  const texto = elemento('div', '');
+  texto.append(
+    elemento('strong', lote.qtd + ' un. · entrada ' + dm(lote.entrada)),
+    elemento('span', 'custo ' + real(lote.custo), 'detalhe'),
+    elemento('span', info.texto, 'situacao ' + info.k),
+  );
+  const acoes = elemento('div', '', 'acoes');
+  acoes.append(
+    botaoDe('Editar', 'botao', () => abrirPainel('editlote', painel.id, lote.id)),
+    botaoDe('Perda', 'botao', () => abrirPainel('perda', painel.id, lote.id)),
+  );
+  const linha = elemento('div', '', 'lote-linha');
+  linha.append(texto, acoes);
+  return linha;
+}
+
+function desenharLotes() {
   const produto = produtoDoPainel();
-  const movimento = tipo === 'entrada' || tipo === 'perda';
+  const lotes = lotesDe(produto.id).filter((l) => l.qtd > 0).sort(fefo);
+  $('sem-lotes').hidden = lotes.length > 0;
+  $('lista-lotes').replaceChildren(...lotes.map(linhaLote));
+  const temVencido = lotes.some((l) => infoValidade(l.validade).k === 'venc');
+  $('descartar').hidden = !temVencido;
+  $('descartar').textContent = confirmarDescarte ? 'Clique de novo para descartar' : 'Descartar vencidos';
+}
+
+function abrirPainel(tipo, id = null, loteId = null, deLotes = false) {
+  painel = { tipo, id, loteId, deLotes };
+  confirmarDescarte = false;
+  const produto = produtoDoPainel();
+  const lote = loteDoPainel();
+  const formProduto = tipo === 'novo' || tipo === 'editar';
+  const formLote = tipo === 'novo' || tipo === 'lote' || tipo === 'editlote';
 
   $('form-painel').reset();
   $('erro').textContent = '';
   $('aviso').textContent = '';
-  $('painel-titulo').textContent =
-    { novo: 'Novo produto', editar: 'Editar produto', entrada: 'Entrada de estoque', perda: 'Registrar perda' }[tipo];
-  $('salvar').textContent = { novo: 'Cadastrar', editar: 'Salvar', entrada: 'Confirmar', perda: 'Confirmar' }[tipo];
-  $('campos-produto').hidden = movimento;
-  $('campos-mov').hidden = !movimento;
-  $('campo-qtd').hidden = tipo !== 'novo';
-  $('voltar').hidden = tipo === 'novo';
-  $('excluir').hidden = tipo !== 'editar';
-  $('excluir').textContent = 'Excluir produto';
+  $('painel-titulo').textContent = {
+    novo: 'Novo produto', editar: 'Editar produto', lote: 'Novo lote',
+    lotes: produto ? 'Lotes de ' + produto.nome : '', perda: 'Registrar perda', editlote: 'Editar lote',
+  }[tipo];
+  $('salvar').textContent = {
+    novo: 'Cadastrar', editar: 'Salvar', lote: 'Adicionar lote', perda: 'Confirmar', editlote: 'Salvar lote',
+  }[tipo] || '';
 
+  $('campos-produto').hidden = !formProduto;
+  $('campos-lote').hidden = !formLote;
+  $('campos-perda').hidden = tipo !== 'perda';
+  $('bloco-lotes').hidden = tipo !== 'lotes';
+  $('salvar').hidden = tipo === 'lotes';
+  $('novo-lote').hidden = tipo !== 'lotes';
+  $('descartar').hidden = true;
+  $('voltar').hidden = tipo === 'novo';
+  $('subtitulo').textContent = tipo === 'novo' ? 'Primeiro lote (opcional)' : produto ? produto.nome : '';
+
+  if (formProduto) {
+    catEscolhida = produto ? produto.categoria : '';
+    criandoCat = tipo === 'novo' && categorias().length === 0;
+    desenharCategorias();
+  }
   if (tipo === 'editar') {
     $('nome').value = produto.nome;
-    $('preco').value = (produto.preco / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+    $('preco').value = paraCampo(produto.preco);
     $('min').value = produto.min;
   }
-  if (movimento) $('mov-info').textContent = produto.nome + ' · ' + produto.qtd + ' em estoque';
+  if (tipo === 'editlote') {
+    $('qtd').value = lote.qtd;
+    $('custo').value = paraCampo(lote.custo);
+    $('val').value = lote.validade || '';
+  }
+  if (tipo === 'perda') $('mov-info').textContent = produto.nome + ' · lote com ' + lote.qtd + ' un.';
+  if (tipo === 'lotes') desenharLotes();
   if (tipo !== 'novo') $('painel').scrollIntoView({ block: 'nearest' });
 }
 
-// Grava, redesenha, volta ao formulário de novo produto e mostra a mensagem.
-function concluir(mensagem) {
+// Grava, redesenha, abre o próximo painel (por padrão, produto novo) e mostra a mensagem.
+function concluir(mensagem, ...proximo) {
   salvarDados();
   desenhar();
-  abrirPainel('novo');
+  abrirPainel(...(proximo.length ? proximo : ['novo']));
   $('aviso').textContent = mensagem;
 }
 
@@ -153,111 +302,200 @@ function falhar(mensagem) {
   $('erro').textContent = mensagem;
 }
 
-function salvarMovimento() {
+// Lê quantidade, custo e validade do formulário de lote.
+// obrigatorio = false no primeiro lote de um produto novo: quantidade 0 significa "sem lote".
+function lerLote(obrigatorio) {
+  const qtd = lerInteiro($('qtd').value);
+  if (Number.isNaN(qtd) || (obrigatorio && qtd <= 0)) {
+    return { erro: 'Quantidade deve ser um número inteiro' + (obrigatorio ? ' maior que zero.' : '.') };
+  }
+  if (qtd === 0) return { vazio: true };
+  const custo = lerPreco($('custo').value);
+  if (!(custo > 0)) return { erro: 'Informe o custo unitário. Exemplo: 2,50' };
+  const validade = $('val').value || null;
+  if (validade && lerData(validade) === null) return { erro: 'Validade inválida.' };
+  if (validade && diasAte(validade) < 0) return { erro: 'Essa validade já passou.' };
+  return { qtd, custo, validade };
+}
+
+function avisoCusto(custo, preco) {
+  return custo > preco ? ' Atenção: o custo é maior que o preço de venda.' : '';
+}
+
+function salvarEditarLote() {
   const produto = produtoDoPainel();
+  const lote = loteDoPainel();
+  const qtd = lerInteiro($('qtd').value);
+  if (Number.isNaN(qtd)) return falhar('Quantidade deve ser um número inteiro, sem negativos.');
+  const custo = lerPreco($('custo').value);
+  if (!(custo > 0)) return falhar('Informe o custo unitário. Exemplo: 2,50');
+  const validade = $('val').value || null;
+  if (validade && lerData(validade) === null) return falhar('Validade inválida.');
+
+  // Se a quantidade diminuir, a diferença vira perda "Ajuste de contagem".
+  const diferenca = lote.qtd - qtd;
+  if (diferenca > 0) {
+    dados.perdas.unshift({
+      id: proximoId(dados.perdas), quando: new Date().toISOString(), produtoId: produto.id,
+      qtd: diferenca, custoTotal: diferenca * lote.custo, motivo: 'Ajuste de contagem',
+    });
+  }
+  Object.assign(lote, { qtd, custo, validade });
+  concluir('Lote atualizado.' + (diferenca > 0 ? ' A diferença de ' + diferenca + ' un. entrou como perda (ajuste).' : '')
+    + avisoCusto(custo, produto.preco), 'lotes', produto.id);
+}
+
+function salvarPerda() {
+  const produto = produtoDoPainel();
+  const lote = loteDoPainel();
   const n = lerInteiro($('mov').value);
   if (!(n > 0)) return falhar('Digite um número inteiro maior que zero.');
-  if (painel.tipo === 'perda' && n > produto.qtd) {
-    return falhar('A perda é maior que o estoque (' + produto.qtd + ').');
-  }
-  const entrada = painel.tipo === 'entrada';
-  produto.qtd += entrada ? n : -n;
-  concluir((entrada ? 'Entrada' : 'Perda') + ' de ' + n + ' un. em ' + produto.nome + '.');
+  if (n > lote.qtd) return falhar('A perda é maior que o lote (' + lote.qtd + ' un.).');
+  const motivo = $('motivo').value;
+  lote.qtd -= n;
+  dados.perdas.unshift({
+    id: proximoId(dados.perdas), quando: new Date().toISOString(), produtoId: produto.id,
+    qtd: n, custoTotal: n * lote.custo, motivo,
+  });
+  concluir('Perda de ' + n + ' un. registrada (' + motivo.toLowerCase() + ').', 'lotes', produto.id);
+}
+
+function salvarNovoLote() {
+  const produto = produtoDoPainel();
+  const r = lerLote(true);
+  if (r.erro) return falhar(r.erro);
+  dados.lotes.push({ id: proximoId(dados.lotes), produtoId: produto.id, qtd: r.qtd, custo: r.custo, validade: r.validade, entrada: hojeIso() });
+  const mensagem = 'Lote de ' + r.qtd + ' un. adicionado a ' + produto.nome + '.' + avisoCusto(r.custo, produto.preco);
+  if (painel.deLotes) concluir(mensagem, 'lotes', produto.id);
+  else concluir(mensagem);
 }
 
 function salvarProduto() {
   const produto = produtoDoPainel(); // indefinido quando é um produto novo
-  const nome = $('nome').value.trim();
+  const nome = $('nome').value.trim().replace(/\s+/g, ' ');
   const preco = lerPreco($('preco').value);
   const min = lerInteiro($('min').value);
-  const qtd = produto ? produto.qtd : lerInteiro($('qtd').value);
-  const repetido = dados.produtos.some((p) => p !== produto && p.nome.toLowerCase() === nome.toLowerCase());
 
   if (!nome) return falhar('Informe o nome do produto.');
-  if (repetido) return falhar('Já existe um produto com esse nome.');
-  if (!(preco > 0)) return falhar('Preço inválido. Exemplo: 1.250,50');
-  if (Number.isNaN(qtd) || Number.isNaN(min)) {
-    return falhar('Quantidades devem ser números inteiros, sem negativos.');
+  if (dados.produtos.some((p) => p !== produto && chaveNome(p.nome) === chaveNome(nome))) {
+    return falhar('Já existe um produto com esse nome (maiúsculas e acentos não contam).');
   }
 
-  if (produto) Object.assign(produto, { nome, preco, min });
-  else dados.produtos.push({ id: Date.now(), nome, preco, qtd, min });
-  concluir(nome + (produto ? ' atualizado.' : ' cadastrado.'));
+  let categoria;
+  if (criandoCat) {
+    const nova = $('cat-nova').value.trim().replace(/\s+/g, ' ');
+    if (!nova) return falhar('Digite o nome da nova categoria.');
+    const existente = categorias().find((c) => chaveCategoria(c) === chaveCategoria(nova));
+    if (existente) return falhar('Já existe a categoria "' + existente + '". Escolha ela na lista.');
+    categoria = capitalizar(nova);
+  } else {
+    if (!catEscolhida) return falhar('Escolha uma categoria.');
+    categoria = catEscolhida;
+  }
+
+  if (!(preco > 0)) return falhar('Preço inválido. Exemplo: 1.250,50');
+  if (Number.isNaN(min)) return falhar('Estoque mínimo deve ser um número inteiro, sem negativos.');
+
+  if (produto) {
+    Object.assign(produto, { nome, categoria, preco, min });
+    return concluir(nome + ' atualizado.');
+  }
+  const r = lerLote(false);
+  if (r.erro) return falhar(r.erro);
+  const id = proximoId(dados.produtos);
+  dados.produtos.push({ id, nome, categoria, preco, min, arquivado: false });
+  if (!r.vazio) {
+    dados.lotes.push({ id: proximoId(dados.lotes), produtoId: id, qtd: r.qtd, custo: r.custo, validade: r.validade, entrada: hojeIso() });
+  }
+  concluir(nome + ' cadastrado.' + (r.vazio ? '' : avisoCusto(r.custo, preco)));
 }
 
 $('form-painel').addEventListener('submit', (evento) => {
   evento.preventDefault();
-  if (painel.tipo === 'entrada' || painel.tipo === 'perda') salvarMovimento();
+  if (painel.tipo === 'editlote') salvarEditarLote();
+  else if (painel.tipo === 'perda') salvarPerda();
+  else if (painel.tipo === 'lote') salvarNovoLote();
   else salvarProduto();
 });
 
 // Ao corrigir o campo, a mensagem de erro some.
 $('form-painel').addEventListener('input', () => { $('erro').textContent = ''; });
 
-$('voltar').addEventListener('click', () => abrirPainel('novo'));
+$('voltar').addEventListener('click', () => {
+  const volta = painel.tipo === 'perda' || painel.tipo === 'editlote' || (painel.tipo === 'lote' && painel.deLotes);
+  if (volta) abrirPainel('lotes', painel.id);
+  else abrirPainel('novo');
+});
 
-$('excluir').addEventListener('click', () => {
-  if (!confirmarExclusao) {
-    confirmarExclusao = true;
-    $('excluir').textContent = 'Clique de novo para excluir';
+$('novo-lote').addEventListener('click', () => abrirPainel('lote', painel.id, null, true));
+
+// Descartar vencidos: dois cliques. Baixa os lotes vencidos e registra perda "Vencido".
+$('descartar').addEventListener('click', () => {
+  if (!confirmarDescarte) {
+    confirmarDescarte = true;
+    desenharLotes();
     return;
   }
   const produto = produtoDoPainel();
-  dados.produtos = dados.produtos.filter((p) => p !== produto);
-  concluir(produto.nome + ' excluído.');
+  const vencidos = lotesDe(produto.id).filter((l) => l.qtd > 0 && infoValidade(l.validade).k === 'venc');
+  vencidos.forEach((lote) => {
+    dados.perdas.unshift({
+      id: proximoId(dados.perdas), quando: new Date().toISOString(), produtoId: produto.id,
+      qtd: lote.qtd, custoTotal: lote.qtd * lote.custo, motivo: 'Vencido',
+    });
+    lote.qtd = 0;
+  });
+  concluir('Lotes vencidos descartados.', 'lotes', produto.id);
 });
 
-// ---------- Venda ----------
+// ---------- Venda (versão mínima; busca, filtros e troco vêm na etapa 4) ----------
 
 // Carrinho em andamento: { id do produto: quantidade }. Não é salvo.
 let carrinho = {};
 let formaPagamento = 'Pix';
 
-// Quantidade no carrinho, nunca acima do estoque atual.
+// Quantidade no carrinho, nunca acima do estoque vendável atual.
 function noCarrinho(produto) {
-  return Math.min(carrinho[produto.id] || 0, produto.qtd);
+  return Math.min(carrinho[produto.id] || 0, estoqueDe(produto.id).vendavel);
 }
 
 function mudarCarrinho(produto, quanto) {
-  carrinho[produto.id] = Math.max(0, Math.min(produto.qtd, noCarrinho(produto) + quanto));
+  const vendavelAgora = estoqueDe(produto.id).vendavel;
+  carrinho[produto.id] = Math.max(0, Math.min(vendavelAgora, noCarrinho(produto) + quanto));
   $('mensagem-venda').textContent = '';
   desenharVenda();
 }
 
 function itensDoCarrinho() {
-  return dados.produtos
+  return produtosAtivos()
     .filter((produto) => noCarrinho(produto) > 0)
     .map((produto) => ({ produto, qtd: noCarrinho(produto) }));
 }
 
 function cartaoVenda(produto) {
-  const esgotado = produto.qtd === 0;
-  const noLimite = noCarrinho(produto) >= produto.qtd;
-  const botao = elemento('button', esgotado ? 'Esgotado' : noLimite ? 'Limite do estoque' : 'Adicionar', 'adicionar');
-  botao.type = 'button';
+  const e = estoqueDe(produto.id);
+  const noLimite = noCarrinho(produto) >= e.vendavel;
+  const rotulo = e.vendavel === 0 ? (e.vencido > 0 ? 'Só vencido' : 'Esgotado') : noLimite ? 'Limite do estoque' : 'Adicionar';
+  const botao = botaoDe(rotulo, 'adicionar', () => mudarCarrinho(produto, 1));
   botao.disabled = noLimite;
-  botao.addEventListener('click', () => mudarCarrinho(produto, 1));
 
   const cartao = elemento('div', '', 'cartao');
   cartao.append(
     elemento('strong', produto.nome),
-    elemento('span', real(produto.preco) + ' · ' + produto.qtd + ' em estoque'),
-    botao,
+    elemento('span', real(produto.preco) + ' · ' + e.vendavel + ' em estoque'),
   );
+  if (e.vencido > 0) cartao.append(elemento('span', e.vencido + ' vencidas, bloqueadas', 'texto-perigo'));
+  cartao.append(botao);
   return cartao;
 }
 
 function linhaCarrinho({ produto, qtd }) {
-  const menos = elemento('button', '−', 'botao');
-  menos.type = 'button';
+  const menos = botaoDe('−', 'botao', () => mudarCarrinho(produto, -1));
   menos.ariaLabel = 'Remover uma unidade de ' + produto.nome;
-  menos.addEventListener('click', () => mudarCarrinho(produto, -1));
 
-  const mais = elemento('button', '+', 'botao');
-  mais.type = 'button';
+  const mais = botaoDe('+', 'botao', () => mudarCarrinho(produto, 1));
   mais.ariaLabel = 'Adicionar uma unidade de ' + produto.nome;
-  mais.disabled = qtd >= produto.qtd;
-  mais.addEventListener('click', () => mudarCarrinho(produto, 1));
+  mais.disabled = qtd >= estoqueDe(produto.id).vendavel;
 
   const linha = elemento('div', '', 'item');
   linha.append(
@@ -270,11 +508,12 @@ function linhaCarrinho({ produto, qtd }) {
 }
 
 function desenharVenda() {
+  const ativos = produtosAtivos();
   const itens = itensDoCarrinho();
   const total = real(itens.reduce((soma, i) => soma + i.produto.preco * i.qtd, 0));
 
-  $('sem-venda').hidden = dados.produtos.length > 0;
-  $('lista-venda').replaceChildren(...dados.produtos.map(cartaoVenda));
+  $('sem-venda').hidden = ativos.length > 0;
+  $('lista-venda').replaceChildren(...ativos.map(cartaoVenda));
   $('itens-carrinho').replaceChildren(...itens.map(linhaCarrinho));
   $('carrinho-vazio').hidden = itens.length > 0;
   $('total-venda').textContent = total;
@@ -294,17 +533,19 @@ $('finalizar').addEventListener('click', () => {
   const itens = itensDoCarrinho();
   if (itens.length === 0) return;
 
-  // Nome e preço são copiados, para o histórico não mudar se o produto mudar.
+  // Cada item sai dos lotes pelo FEFO. Nome, preço, custo e lotes usados ficam
+  // copiados na venda, para o histórico não mudar se o produto mudar.
+  const itensVenda = itens.map(({ produto, qtd }) => {
+    const saida = saidaFefo(produto.id, qtd);
+    return { produtoId: produto.id, nome: produto.nome, qtd, preco: produto.preco, custoTotal: saida.custoTotal, lotes: saida.usados };
+  });
   dados.vendas.unshift({
-    id: Date.now(),
-    data: new Date().toISOString(),
+    id: proximoId(dados.vendas),
+    quando: new Date().toISOString(),
     forma: formaPagamento,
     cancelada: false,
-    itens: itens.map(({ produto, qtd }) => (
-      { produtoId: produto.id, nome: produto.nome, preco: produto.preco, qtd }
-    )),
+    itens: itensVenda,
   });
-  itens.forEach(({ produto, qtd }) => { produto.qtd -= qtd; });
   carrinho = {};
   salvarDados();
   desenhar();
@@ -322,22 +563,17 @@ function valorDaVenda(venda) {
   return venda.itens.reduce((soma, item) => soma + item.preco * item.qtd, 0);
 }
 
-// Devolve os itens ao estoque. Produtos já excluídos não voltam, e o app avisa.
+// Devolve cada item ao lote de onde saiu. O que não tem lote de origem volta em lote novo.
 function cancelarVenda(venda) {
-  const semProduto = [];
-  venda.itens.forEach((item) => {
-    const produto = dados.produtos.find((p) => p.id === item.produtoId);
-    if (produto) produto.qtd += item.qtd;
-    else semProduto.push(item.qtd + '× ' + item.nome);
-  });
+  const semLote = devolverVenda(venda);
   venda.cancelada = true;
   salvarDados();
   desenhar();
   // O painel de produtos pode estar mostrando o estoque antigo.
   abrirPainel('novo');
-  $('aviso-caixa').textContent = semProduto.length === 0
-    ? 'Venda cancelada. Itens devolvidos ao estoque.'
-    : 'Venda cancelada. Não voltou ao estoque (produto excluído): ' + semProduto.join(', ') + '.';
+  $('aviso-caixa').textContent = semLote === 0
+    ? 'Venda cancelada. Itens devolvidos aos lotes.'
+    : 'Venda cancelada. ' + plural(semLote, 'unidade voltou', 'unidades voltaram') + ' num lote novo (sem validade, custo 0), porque o lote de origem não é conhecido.';
 }
 
 function linhaVenda(venda) {
@@ -345,7 +581,7 @@ function linhaVenda(venda) {
   if (venda.cancelada) linha.className = 'cancelada';
 
   linha.insertCell().textContent =
-    new Date(venda.data).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    new Date(venda.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
   const itens = linha.insertCell();
   itens.className = 'riscar';
@@ -361,9 +597,7 @@ function linhaVenda(venda) {
     acao.append(elemento('span', 'Cancelada', 'marca-cancelada'));
   } else {
     const confirmando = confirmarVenda === venda.id;
-    const botao = elemento('button', confirmando ? 'Confirmar' : 'Cancelar', confirmando ? 'botao perigo' : 'botao');
-    botao.type = 'button';
-    botao.addEventListener('click', () => {
+    acao.append(botaoDe(confirmando ? 'Confirmar' : 'Cancelar', confirmando ? 'botao perigo' : 'botao', () => {
       $('aviso-caixa').textContent = '';
       if (confirmarVenda === venda.id) {
         confirmarVenda = null;
@@ -372,14 +606,13 @@ function linhaVenda(venda) {
         confirmarVenda = venda.id;
         desenharCaixa();
       }
-    });
-    acao.append(botao);
+    }));
   }
   return linha;
 }
 
 function desenharCaixa() {
-  const hoje = dados.vendas.filter((venda) => ehHoje(venda.data));
+  const hoje = dados.vendas.filter((venda) => ehHoje(venda.quando));
   const validas = hoje.filter((venda) => !venda.cancelada);
   const somar = (lista) => real(lista.reduce((soma, venda) => soma + valorDaVenda(venda), 0));
 
@@ -395,7 +628,7 @@ function desenharCaixa() {
 
 // ---------- Backup ----------
 
-// Backup lido do arquivo, esperando o clique de confirmação.
+// Backup lido do arquivo (já migrado para v2), esperando o clique de confirmação.
 let backupPendente = null;
 
 function limparBackup() {
@@ -408,17 +641,12 @@ function limparBackup() {
   $('aviso-backup').textContent = '';
 }
 
-function contagem(n, singular, plural) {
-  return n + ' ' + (n === 1 ? singular : plural);
-}
-
 $('exportar').addEventListener('click', () => {
   limparBackup();
-  const conteudo = JSON.stringify({ produtos: dados.produtos, vendas: dados.vendas }, null, 2);
+  const conteudo = JSON.stringify(dados, null, 2);
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([conteudo], { type: 'application/json' }));
-  // "sv-SE" escreve a data como AAAA-MM-DD, no horário do aparelho.
-  link.download = 'organizaai-backup-' + new Date().toLocaleDateString('sv-SE') + '.json';
+  link.download = 'organizaai-backup-' + hojeIso() + '.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   $('aviso-backup').textContent = 'Arquivo de backup gerado: ' + link.download;
@@ -434,17 +662,18 @@ $('arquivo').addEventListener('change', async () => {
     console.warn(erro);
   }
   limparBackup();
-  if (!backupValido(backup)) {
+  const novo = prepararBackup(backup); // aceita formato antigo e novo; devolve v2
+  if (!novo) {
     $('erro-backup').textContent = 'Esse arquivo não é um backup válido do OrganizaAí. Nada foi alterado.';
     return;
   }
-  backupPendente = backup;
+  backupPendente = novo;
   $('importar').textContent = 'Confirmar substituição';
   $('importar').className = 'botao perigo';
   $('desistir').hidden = false;
   $('erro-backup').textContent = 'O arquivo tem '
-    + contagem(backup.produtos.length, 'produto', 'produtos') + ' e '
-    + contagem(backup.vendas.length, 'venda', 'vendas')
+    + plural(novo.produtos.length, 'produto', 'produtos') + ' e '
+    + plural(novo.vendas.length, 'venda', 'vendas')
     + '. Importar apaga os dados atuais.';
 });
 
@@ -454,7 +683,7 @@ $('importar').addEventListener('click', () => {
     $('arquivo').click();
     return;
   }
-  dados = { produtos: backupPendente.produtos, vendas: backupPendente.vendas };
+  dados = backupPendente;
   salvarDados();
   carrinho = {};
   confirmarVenda = null;
@@ -471,6 +700,8 @@ $('desistir').addEventListener('click', limparBackup);
 $('carregar-exemplo').addEventListener('click', () => {
   carregarExemplo();
   desenhar();
+  abrirPainel('novo');
 });
 
 desenhar();
+abrirPainel('novo');

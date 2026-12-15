@@ -24,17 +24,15 @@
   <main>
     <div id="tela-produtos" class="tela colunas">
       <section class="principal">
-        <div class="titulo">
-          <h1>Produtos e estoque</h1>
-          <span id="aviso-estoque" class="repor"></span>
-        </div>
+        <h1>Produtos e estoque</h1>
+        <div id="alertas" class="alertas"></div>
         <div id="sem-produtos" class="cartao">
           <p class="vazio">Nenhum produto cadastrado.</p>
           <button type="button" id="carregar-exemplo" class="botao-principal">Carregar exemplo</button>
         </div>
         <div id="com-produtos" class="cartao tabela" hidden>
           <table>
-            <thead><tr><th scope="col">Produto</th><th scope="col">Estoque</th><th scope="col">Ações</th></tr></thead>
+            <thead><tr><th scope="col">Produto</th><th scope="col">Estoque</th><th scope="col">Validade</th><th scope="col">Ações</th></tr></thead>
             <tbody id="lista-produtos"></tbody>
           </table>
         </div>
@@ -44,18 +42,40 @@
         <form id="form-painel" autocomplete="off" novalidate>
           <div id="campos-produto" class="campos">
             <label>Nome<input id="nome" type="text"></label>
+            <div class="campo-grupo">
+              <span>Categoria</span>
+              <div id="cats-form" class="chips" role="group" aria-label="Categoria do produto"></div>
+              <label id="campo-cat-nova" hidden>Nome da nova categoria<input id="cat-nova" type="text"></label>
+            </div>
             <label>Preço de venda (R$)<input id="preco" type="text" inputmode="decimal"></label>
-            <label id="campo-qtd">Quantidade inicial<input id="qtd" type="text" inputmode="numeric"></label>
             <label>Estoque mínimo<input id="min" type="text" inputmode="numeric"></label>
           </div>
-          <div id="campos-mov" class="campos" hidden>
+          <div id="campos-lote" class="campos" hidden>
+            <strong id="subtitulo"></strong>
+            <label>Quantidade<input id="qtd" type="text" inputmode="numeric"></label>
+            <label>Custo unitário (R$)<input id="custo" type="text" inputmode="decimal"></label>
+            <label>Validade (opcional)<input id="val" type="date"></label>
+          </div>
+          <div id="campos-perda" class="campos" hidden>
             <span id="mov-info" class="vazio"></span>
-            <label>Quantidade de unidades<input id="mov" type="text" inputmode="numeric"></label>
+            <label>Unidades perdidas<input id="mov" type="text" inputmode="numeric"></label>
+            <label>Motivo
+              <select id="motivo">
+                <option value="Danificado">Danificado</option>
+                <option value="Vencido">Vencido</option>
+                <option value="Outro">Outro</option>
+              </select>
+            </label>
+          </div>
+          <div id="bloco-lotes" hidden>
+            <p id="sem-lotes" class="vazio">Nenhum lote com estoque.</p>
+            <div id="lista-lotes"></div>
           </div>
           <span id="erro" class="erro" role="alert"></span>
           <button type="submit" id="salvar" class="botao-principal">Cadastrar</button>
+          <button type="button" id="novo-lote" class="botao-principal" hidden>Novo lote</button>
+          <button type="button" id="descartar" class="botao perigo" hidden>Descartar vencidos</button>
           <button type="button" id="voltar" class="botao" hidden>Voltar</button>
-          <button type="button" id="excluir" class="botao perigo" hidden>Excluir produto</button>
           <span id="aviso" class="sucesso" role="status"></span>
         </form>
       </section>
