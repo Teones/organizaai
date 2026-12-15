@@ -15,6 +15,7 @@ abas.forEach((aba) => aba.addEventListener('click', () => {
   confirmarVenda = null;
   limparBackup();
   desenharCaixa();
+  desenharRelatorios();
   abrirAba(aba.dataset.aba);
 }));
 
@@ -240,6 +241,7 @@ function desenhar() {
   desenharAlertas();
   desenharVenda();
   desenharCaixa();
+  desenharRelatorios();
 }
 
 // ---------- Painel lateral: produto, lotes, perda ----------
@@ -830,6 +832,121 @@ $('voltar-hoje').addEventListener('click', () => {
   $('aviso-caixa').textContent = '';
   desenharCaixa();
 });
+
+// ---------- Relatórios ----------
+
+let periodoRel = 7;
+const ALTURA_GRAFICO = 170;
+
+function pct(valor) {
+  return valor.toFixed(1).replace('.', ',') + '%';
+}
+
+function cartaoKpi(nome, valor, sub, cor) {
+  const cartao = elemento('div', '', 'cartao kpi' + (cor ? ' ' + cor : ''));
+  cartao.append(elemento('span', nome), elemento('strong', valor), elemento('small', sub));
+  return cartao;
+}
+
+// Barra horizontal feita com div: largura em % da maior barra.
+function itemBarra(nome, texto, largura) {
+  const topo = elemento('div', '', 'barra-topo');
+  topo.append(elemento('span', nome), elemento('strong', texto));
+  const preenchido = elemento('div', '');
+  preenchido.style.width = Math.max(0, Math.min(100, largura)) + '%';
+  const trilho = elemento('div', '', 'trilho');
+  trilho.append(preenchido);
+  const item = elemento('div', '', 'barra-item');
+  item.append(topo, trilho);
+  return item;
+}
+
+// Gráfico de barras por dia: custo (cinza) e lucro (verde) empilhados, com div e CSS.
+function colunaGrafico(ponto, indice, dias, escala) {
+  const lucro = Math.max(0, ponto.receita - ponto.custo);
+  const alturaLucro = elemento('div', '', 'lucro');
+  alturaLucro.style.height = Math.round(lucro / escala * ALTURA_GRAFICO) + 'px';
+  const alturaCusto = elemento('div', '', 'custo');
+  alturaCusto.style.height = Math.round(ponto.custo / escala * ALTURA_GRAFICO) + 'px';
+  const pilha = elemento('div', '', 'pilha');
+  pilha.append(alturaLucro, alturaCusto);
+
+  // 7 dias: dd/mm em todas; 14: só o dia; 30: dd/mm a cada 7 dias.
+  const rotulo = dias === 14 ? ponto.dia.slice(8) : dias === 30 && indice % 7 !== 0 ? '' : dm(ponto.dia);
+  const coluna = elemento('div', '', 'coluna');
+  coluna.title = dm(ponto.dia) + ': ' + real(ponto.receita) + ' (lucro ' + real(ponto.receita - ponto.custo) + ')';
+  coluna.append(pilha, elemento('span', rotulo, 'rotulo-dia'));
+  return coluna;
+}
+
+function seloCobertura(cobertura) {
+  const { motivo, dias } = cobertura;
+  if (motivo === 'arquivado') return ['Arquivado', 'sem'];
+  if (motivo === 'sem-vendas') return ['Sem vendas', 'sem'];
+  if (motivo === 'sem-estoque') return ['Sem estoque', 'esgotado'];
+  if (motivo === 'poucas-vendas') return ['Poucas vendas', 'sem'];
+  const texto = dias === 0 ? 'Menos de 1 dia' : dias === 1 ? '1 dia' : dias + ' dias';
+  return [texto, dias < 7 ? 'baixo' : dias > 60 ? 'sem' : 'normal'];
+}
+
+function linhaRelatorio(item, dias) {
+  const linha = document.createElement('tr');
+  linha.insertCell().append(
+    elemento('strong', item.nome + (item.arquivado ? ' (arquivado)' : '')),
+    elemento('span', item.categoria, 'detalhe'),
+  );
+  linha.insertCell().textContent = item.qtd;
+  linha.insertCell().textContent = real(item.receita);
+  linha.insertCell().append(elemento('strong', real(item.lucro)));
+  const margem = linha.insertCell();
+  margem.textContent = item.receita ? pct(item.lucro / item.receita * 100) : '—';
+  if (item.receita && item.lucro < 0) margem.className = 'negativo';
+  const [texto, classe] = seloCobertura(item.cobertura);
+  linha.insertCell().append(elemento('span', texto, 'situacao ' + classe));
+  return linha;
+}
+
+function desenharRelatorios() {
+  const r = relatorio(periodoRel);
+
+  $('periodos').replaceChildren(...[7, 14, 30].map((n) => {
+    const botao = botaoDe(n + ' dias', 'chip', () => { periodoRel = n; desenharRelatorios(); });
+    botao.setAttribute('aria-pressed', n === periodoRel);
+    return botao;
+  }));
+
+  // Sem vendas no período: só a mensagem, sem gráficos vazios.
+  $('bloco-vendas').hidden = !r.temVendas;
+  $('sem-vendas-rel').hidden = r.temVendas;
+  if (r.temVendas) {
+    $('kpis').replaceChildren(
+      cartaoKpi('Faturamento', real(r.receita), plural(r.vendas, 'venda', 'vendas')),
+      cartaoKpi('Custo das mercadorias vendidas', real(r.custo), 'custo dos lotes vendidos'),
+      cartaoKpi('Lucro bruto', real(r.lucro), 'antes de despesas', 'verde'),
+      cartaoKpi('Margem', r.margem === null ? '—' : pct(r.margem), 'Ticket médio ' + real(r.ticket)),
+    );
+
+    const escala = Math.max(1, ...r.serie.map((x) => Math.max(x.receita, x.custo)));
+    $('grafico').setAttribute('aria-label', 'Faturamento por dia nos últimos ' + r.dias + ' dias, dividido em custo e lucro');
+    $('grafico').replaceChildren(...r.serie.map((ponto, i) => colunaGrafico(ponto, i, r.dias, escala)));
+
+    $('por-forma').replaceChildren(...r.porForma.map((f) => itemBarra(
+      f.forma, real(f.receita) + ' · ' + Math.round(r.receita ? f.receita / r.receita * 100 : 0) + '%', r.receita ? f.receita / r.receita * 100 : 0)));
+
+    const maiorLucro = Math.max(1, ...r.porCategoria.map((c) => c.lucro));
+    $('por-categoria').replaceChildren(...r.porCategoria.map((c) => itemBarra(
+      c.nome, real(c.lucro) + ' · margem ' + (c.receita ? pct(c.lucro / c.receita * 100) : '—'), c.lucro / maiorLucro * 100)));
+
+    $('lista-relatorio').replaceChildren(...r.tabela.map((item) => linhaRelatorio(item, r.dias)));
+  }
+
+  $('kpis-estoque').replaceChildren(
+    cartaoKpi('Estoque a custo', real(r.estoque.aCusto), 'dinheiro parado em lotes'),
+    cartaoKpi('Vence em até 30 dias', real(r.estoque.venceEm30), 'vender logo ou fazer promoção', 'ambar'),
+    cartaoKpi('Vencido em estoque', real(r.estoque.vencido), 'perda provável', 'vermelho'),
+    cartaoKpi('Perdas no período', real(r.estoque.perdas), 'perdas registradas nos ' + r.dias + ' dias'),
+  );
+}
 
 // ---------- Backup ----------
 

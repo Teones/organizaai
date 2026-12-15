@@ -18,6 +18,7 @@
       <button type="button" class="aba" data-aba="produtos" aria-pressed="true">Produtos</button>
       <button type="button" class="aba" data-aba="venda" aria-pressed="false">Venda</button>
       <button type="button" class="aba" data-aba="caixa" aria-pressed="false">Caixa</button>
+      <button type="button" class="aba" data-aba="relatorios" aria-pressed="false">Relatórios</button>
     </nav>
   </header>
 
@@ -171,6 +172,57 @@
           <tbody id="lista-vendas"></tbody>
         </table>
       </div>
+    </div>
+
+    <div id="tela-relatorios" class="tela" hidden>
+      <div class="titulo">
+        <h1>Relatórios</h1>
+        <div id="periodos" class="chips" role="group" aria-label="Período"></div>
+      </div>
+
+      <div id="bloco-vendas">
+        <div id="kpis" class="kpis"></div>
+
+        <div class="cartao">
+          <div class="titulo">
+            <h2>Faturamento por dia</h2>
+            <div class="legenda">
+              <span><i class="quad lucro"></i>Lucro</span>
+              <span><i class="quad custo"></i>Custo</span>
+            </div>
+          </div>
+          <div id="grafico" class="grafico" role="img"></div>
+        </div>
+
+        <div class="duas">
+          <div class="cartao">
+            <h2>Faturamento por forma de pagamento</h2>
+            <div id="por-forma" class="barras"></div>
+          </div>
+          <div class="cartao">
+            <h2>Lucro por categoria</h2>
+            <div id="por-categoria" class="barras"></div>
+          </div>
+        </div>
+
+        <div class="cartao tabela">
+          <div class="cabeca-tabela">
+            <h2>Desempenho por produto</h2>
+            <span class="nota">Cobertura = quantos dias o estoque vendável dura no ritmo de vendas do período. "Poucas vendas" = menos de 3 vendas no período, então a conta não é confiável.</span>
+          </div>
+          <table id="tabela-relatorio">
+            <thead><tr><th scope="col">Produto</th><th scope="col">Vendidas</th><th scope="col">Faturamento</th><th scope="col">Lucro</th><th scope="col">Margem</th><th scope="col">Cobertura</th></tr></thead>
+            <tbody id="lista-relatorio"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="sem-vendas-rel" class="cartao" hidden>
+        <p class="vazio">Nenhuma venda no período.</p>
+      </div>
+
+      <h2>Situação do estoque</h2>
+      <div id="kpis-estoque" class="kpis"></div>
     </div>
   </main>
 

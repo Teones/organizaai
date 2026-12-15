@@ -303,6 +303,85 @@ function devolverVenda(venda) {
   return semLote;
 }
 
+// ---------- Relatórios ----------
+
+// Números do período (os últimos "dias" dias, contando hoje). Vendas canceladas ficam de fora.
+// Tudo em centavos. O dia de cada venda é o dia local do aparelho.
+function relatorio(dias) {
+  const hoje = hojeIso();
+  const inicio = somarDias(hoje, -(dias - 1));
+  const diaDe = (quando) => isoDe(new Date(quando));
+  const noPeriodo = (quando) => { const d = diaDe(quando); return d >= inicio && d <= hoje; };
+  const somar = (lista, f) => lista.reduce((total, x) => total + f(x), 0);
+  const receitaDe = (v) => somar(v.itens, (i) => i.preco * i.qtd);
+  const custoDe = (v) => somar(v.itens, (i) => i.custoTotal);
+
+  const ativas = dados.vendas.filter((v) => !v.cancelada && noPeriodo(v.quando));
+  const receita = somar(ativas, receitaDe);
+  const custo = somar(ativas, custoDe);
+
+  const serie = [];
+  for (let k = 0; k < dias; k++) {
+    const dia = somarDias(inicio, k);
+    const doDia = ativas.filter((v) => diaDe(v.quando) === dia);
+    serie.push({ dia, receita: somar(doDia, receitaDe), custo: somar(doDia, custoDe) });
+  }
+
+  const porForma = FORMAS.map((forma) => ({ forma, receita: somar(ativas.filter((v) => v.forma === forma), receitaDe) }));
+
+  const categoriaDe = {};
+  dados.produtos.forEach((p) => { categoriaDe[p.id] = p.categoria; });
+  const porCat = {};
+  const porProd = {};
+  ativas.forEach((v) => v.itens.forEach((i) => {
+    const nome = categoriaDe[i.produtoId] || 'Outros';
+    if (!porCat[nome]) porCat[nome] = { nome, receita: 0, custo: 0 };
+    porCat[nome].receita += i.preco * i.qtd;
+    porCat[nome].custo += i.custoTotal;
+    if (!porProd[i.produtoId]) porProd[i.produtoId] = { qtd: 0, receita: 0, custo: 0, vendas: 0 };
+    const a = porProd[i.produtoId];
+    a.qtd += i.qtd;
+    a.receita += i.preco * i.qtd;
+    a.custo += i.custoTotal;
+    a.vendas += 1; // em quantas vendas o produto apareceu
+  }));
+  const porCategoria = Object.keys(porCat).map((c) => ({ ...porCat[c], lucro: porCat[c].receita - porCat[c].custo }))
+    .sort((a, b) => b.lucro - a.lucro);
+
+  // Cobertura = estoque vendável ÷ (vendidas no período ÷ dias do período), em dias.
+  const tabela = dados.produtos.filter((p) => !p.arquivado || porProd[p.id]).map((p) => {
+    const a = porProd[p.id] || { qtd: 0, receita: 0, custo: 0, vendas: 0 };
+    const vend = estoqueDe(p.id).vendavel;
+    let motivo = null;
+    let diasCobertura = null;
+    if (p.arquivado) motivo = 'arquivado';
+    else if (a.qtd === 0) motivo = 'sem-vendas';
+    else if (vend === 0) motivo = 'sem-estoque';
+    else if (a.vendas < 3) motivo = 'poucas-vendas';
+    else diasCobertura = Math.round(vend / (a.qtd / dias));
+    return { produtoId: p.id, nome: p.nome, categoria: p.categoria, arquivado: p.arquivado, qtd: a.qtd, receita: a.receita,
+      lucro: a.receita - a.custo, cobertura: { motivo, dias: diasCobertura } };
+  }).sort((x, y) => y.lucro - x.lucro);
+
+  // Estoque de hoje (produtos ativos), a custo.
+  const ativos = new Set(dados.produtos.filter((p) => !p.arquivado).map((p) => p.id));
+  const lotes = dados.lotes.filter((l) => l.qtd > 0 && ativos.has(l.produtoId));
+  const valor = (lista) => somar(lista, (l) => l.qtd * l.custo);
+  const dias_ = (l) => (l.validade ? diasAte(l.validade) : null);
+  return {
+    dias, inicio, temVendas: ativas.length > 0, vendas: ativas.length,
+    receita, custo, lucro: receita - custo, margem: receita ? (receita - custo) / receita * 100 : null,
+    ticket: ativas.length ? Math.round(receita / ativas.length) : 0,
+    serie, porForma, porCategoria, tabela,
+    estoque: {
+      aCusto: valor(lotes),
+      venceEm30: valor(lotes.filter((l) => dias_(l) !== null && dias_(l) >= 0 && dias_(l) <= DIAS_ALERTA)),
+      vencido: valor(lotes.filter((l) => dias_(l) !== null && dias_(l) < 0)),
+      perdas: somar(dados.perdas.filter((x) => noPeriodo(x.quando)), (x) => x.custoTotal),
+    },
+  };
+}
+
 // ---------- Exemplo ----------
 // Provisório: 7 produtos com lotes variados (vencido, vence logo, sem validade, só vencido,
 // sem lote) para ver os alertas. O gerador completo de 30 dias vem na etapa 7.
