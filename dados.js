@@ -283,9 +283,11 @@ function saidaFefoEm(lotes, produtoId, qtd) {
 // Cancelar venda: devolve cada quantidade ao lote de onde saiu.
 // Unidades sem lote de origem (vendas antigas, ou lote que não existe mais)
 // voltam num lote novo: sem validade, custo 0, entrada hoje.
-// Devolve quantas unidades foram para esse lote novo.
+// Se o produto foi excluído (app antigo permitia), não há onde devolver: nada é criado.
+// Devolve { novoLote: unidades que foram para um lote novo, semProduto: ['2× Nome', ...] }.
 function devolverVenda(venda) {
-  let semLote = 0;
+  let novoLote = 0;
+  const semProduto = [];
   venda.itens.forEach((item) => {
     const devolvidas = item.lotes.reduce((soma, u) => soma + u.qtd, 0);
     let faltam = item.qtd - devolvidas;
@@ -294,13 +296,15 @@ function devolverVenda(venda) {
       if (lote) lote.qtd += u.qtd;
       else faltam += u.qtd;
     });
-    if (faltam > 0) {
-      const proximo = dados.lotes.reduce((m, l) => Math.max(m, l.id), 0) + 1;
-      dados.lotes.push({ id: proximo, produtoId: item.produtoId, qtd: faltam, custo: 0, validade: null, entrada: hojeIso() });
-      semLote += faltam;
+    if (faltam <= 0) return;
+    if (dados.produtos.some((p) => p.id === item.produtoId)) {
+      dados.lotes.push({ id: proximoId(dados.lotes), produtoId: item.produtoId, qtd: faltam, custo: 0, validade: null, entrada: hojeIso() });
+      novoLote += faltam;
+    } else {
+      semProduto.push(faltam + '× ' + item.nome);
     }
   });
-  return semLote;
+  return { novoLote, semProduto };
 }
 
 // ---------- Relatórios ----------

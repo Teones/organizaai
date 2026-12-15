@@ -735,17 +735,21 @@ function valorDaVenda(venda) {
   return venda.itens.reduce((soma, item) => soma + item.preco * item.qtd, 0);
 }
 
-// Devolve cada item ao lote de onde saiu. O que não tem lote de origem volta em lote novo.
+// Devolve cada item ao lote de onde saiu. O que não tem lote de origem volta em lote novo;
+// produto excluído não volta ao estoque, e o app avisa.
 function cancelarVenda(venda) {
-  const semLote = devolverVenda(venda);
+  const { novoLote, semProduto } = devolverVenda(venda);
   venda.cancelada = true;
   salvarDados();
   desenhar();
   // O painel de produtos pode estar mostrando o estoque antigo.
   abrirPainel('novo');
-  $('aviso-caixa').textContent = semLote === 0
+  const avisos = [];
+  if (novoLote) avisos.push(plural(novoLote, 'unidade voltou', 'unidades voltaram') + ' num lote novo (sem validade, custo 0), porque o lote de origem não é conhecido');
+  if (semProduto.length) avisos.push('não voltou ao estoque (produto excluído): ' + semProduto.join(', '));
+  $('aviso-caixa').textContent = avisos.length === 0
     ? 'Venda cancelada. Itens devolvidos aos lotes.'
-    : 'Venda cancelada. ' + plural(semLote, 'unidade voltou', 'unidades voltaram') + ' num lote novo (sem validade, custo 0), porque o lote de origem não é conhecido.';
+    : 'Venda cancelada. ' + avisos.map(capitalizar).join('. ') + '.';
 }
 
 // podeCancelar: só no caixa de hoje. Outros dias são somente consulta.
