@@ -16,6 +16,7 @@ abas.forEach((aba) => aba.addEventListener('click', () => {
   limparBackup();
   desenharCaixa();
   desenharRelatorios();
+  desenharUltimoBackup();
   abrirAba(aba.dataset.aba);
 }));
 
@@ -242,6 +243,7 @@ function desenhar() {
   desenharVenda();
   desenharCaixa();
   desenharRelatorios();
+  desenharUltimoBackup();
 }
 
 // ---------- Painel lateral: produto, lotes, perda ----------
@@ -953,6 +955,16 @@ function desenharRelatorios() {
 // Backup lido do arquivo (já migrado para v2), esperando o clique de confirmação.
 let backupPendente = null;
 
+// Aviso discreto no rodapé: "último backup há X dias". Fica âmbar depois de 7 dias.
+function desenharUltimoBackup() {
+  const dias = diasDesdeBackup();
+  const aviso = $('ultimo-backup');
+  if (dias === null) aviso.textContent = 'Ainda sem backup';
+  else if (dias === 0) aviso.textContent = 'Último backup: hoje';
+  else aviso.textContent = 'Último backup há ' + plural(dias, 'dia', 'dias');
+  aviso.className = 'nota' + (dias === null || dias > 7 ? ' atrasado' : '');
+}
+
 function limparBackup() {
   backupPendente = null;
   $('arquivo').value = ''; // permite escolher o mesmo arquivo de novo
@@ -971,6 +983,8 @@ $('exportar').addEventListener('click', () => {
   link.download = 'organizaai-backup-' + hojeIso() + '.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  registrarBackup();
+  desenharUltimoBackup();
   $('aviso-backup').textContent = 'Arquivo de backup gerado: ' + link.download;
 });
 

@@ -382,10 +382,28 @@ function relatorio(dias) {
   };
 }
 
+// ---------- Último backup ----------
+// Guardado à parte (não entra no arquivo de backup nem some ao importar).
+
+const CHAVE_BACKUP = CHAVE + '-ultimo-backup';
+
+function registrarBackup() {
+  try { localStorage.setItem(CHAVE_BACKUP, hojeIso()); } catch (erro) { console.error(erro); }
+}
+
+// Há quantos dias foi o último backup (0 = hoje), ou null se nunca foi feito.
+function diasDesdeBackup() {
+  let dia = null;
+  try { dia = localStorage.getItem(CHAVE_BACKUP); } catch (erro) { console.error(erro); }
+  if (!dia || lerData(dia) === null) return null;
+  return Math.max(0, -diasAte(dia));
+}
+
 // ---------- Exemplo ----------
-// Provisório: 7 produtos com lotes variados (vencido, vence logo, sem validade, só vencido,
-// sem lote) para ver os alertas. O gerador completo de 30 dias vem na etapa 7.
-// Datas sempre relativas a hoje.
+// 9 produtos em 4 categorias. Lotes com validades variadas: um lote vencido (Suco), um produto
+// só com vencido (Bolo de pote), um produto sem lote (Coxinha) e um sem validade (Pão de queijo).
+// 29 dias de vendas geradas com semente fixa (sempre as mesmas), mais as vendas de hoje, e algumas perdas.
+// Todas as datas são relativas a hoje.
 
 function dadosDeExemplo() {
   const hoje = hojeIso();
@@ -396,11 +414,16 @@ function dadosDeExemplo() {
     { id: 3, nome: 'Bolo de pote', categoria: 'Bolos', preco: 1200, min: 10 },
     { id: 4, nome: 'Trufa', categoria: 'Doces', preco: 400, min: 10 },
     { id: 5, nome: 'Cookie', categoria: 'Doces', preco: 500, min: 15 },
-    { id: 6, nome: 'Coxinha', categoria: 'Salgados', preco: 700, min: 10 },
-    { id: 7, nome: 'Pão de queijo', categoria: 'Salgados', preco: 300, min: 20 },
+    { id: 6, nome: 'Suco de laranja 300 ml', categoria: 'Bebidas', preco: 650, min: 12 },
+    { id: 7, nome: 'Refrigerante lata', categoria: 'Bebidas', preco: 500, min: 24 },
+    { id: 8, nome: 'Coxinha', categoria: 'Salgados', preco: 700, min: 10 },
+    { id: 9, nome: 'Pão de queijo', categoria: 'Salgados', preco: 300, min: 20 },
   ].map((p) => ({ ...p, arquivado: false }));
 
-  // Estoque antes das vendas de hoje. A coxinha fica sem lote (esgotada).
+  // Custo médio por unidade (centavos), usado nas vendas dos dias anteriores.
+  const custoMedio = { 1: 120, 2: 340, 3: 550, 4: 180, 5: 210, 6: 320, 7: 310, 8: 300, 9: 100 };
+
+  // Estoque antes das vendas de hoje.
   const lotes = [
     { id: 1, produtoId: 1, qtd: 24, custo: 120, validade: em(3), entrada: em(-9) },
     { id: 2, produtoId: 1, qtd: 30, custo: 125, validade: em(12), entrada: em(-2) },
@@ -408,42 +431,73 @@ function dadosDeExemplo() {
     { id: 4, produtoId: 3, qtd: 6, custo: 550, validade: em(-2), entrada: em(-12) },
     { id: 5, produtoId: 4, qtd: 33, custo: 180, validade: em(40), entrada: em(-6) },
     { id: 6, produtoId: 5, qtd: 14, custo: 210, validade: em(25), entrada: em(-5) },
-    { id: 7, produtoId: 7, qtd: 40, custo: 100, validade: null, entrada: em(-8) },
+    { id: 7, produtoId: 6, qtd: 18, custo: 320, validade: em(18), entrada: em(-3) },
+    { id: 8, produtoId: 6, qtd: 4, custo: 310, validade: em(-1), entrada: em(-20) },
+    { id: 9, produtoId: 7, qtd: 48, custo: 310, validade: em(120), entrada: em(-7) },
+    { id: 10, produtoId: 9, qtd: 40, custo: 100, validade: null, entrada: em(-8) },
   ];
 
-  // Vendas de hoje: a saída sai dos lotes pelo FEFO, como no app.
-  function venda(id, hora, minuto, forma, itens) {
-    const quando = new Date();
-    quando.setHours(hora, minuto, 0, 0);
+  // Sequência pseudoaleatória com semente fixa: o exemplo é sempre o mesmo.
+  let semente = 42;
+  const sorteio = () => { semente = (semente * 16807) % 2147483647; return semente / 2147483647; };
+  const inteiro = (n) => Math.floor(sorteio() * n);
+  const momento = (dias, hora, minuto) => {
+    const dia = lerData(em(dias));
+    dia.setHours(hora, minuto, 0, 0);
+    return dia.toISOString();
+  };
+  const achar = (id) => produtos.find((p) => p.id === id);
+
+  const vendas = [];
+  let proxima = 1;
+  // Dias anteriores: sem lote de origem (os lotes de hoje são só o que sobrou).
+  for (let dia = -29; dia <= -1; dia++) {
+    const vezes = 2 + inteiro(3) + (dia > -10 ? 1 : 0);
+    for (let k = 0; k < vezes; k++) {
+      const itens = [];
+      const usados = {};
+      const quantos = 1 + inteiro(3);
+      for (let j = 0; j < quantos; j++) {
+        const id = 1 + inteiro(produtos.length);
+        if (usados[id]) continue;
+        usados[id] = true;
+        const qtd = 1 + inteiro(4);
+        itens.push({ produtoId: id, nome: achar(id).nome, qtd, preco: achar(id).preco, custoTotal: qtd * custoMedio[id], lotes: [] });
+      }
+      const quando = momento(dia, 9 + inteiro(9), inteiro(60));
+      vendas.push({ id: proxima++, quando, forma: FORMAS[inteiro(3)], cancelada: false, itens });
+    }
+  }
+  // Uma venda cancelada no meio do período (fica de fora do caixa e dos relatórios).
+  vendas[Math.floor(vendas.length / 3)].cancelada = true;
+
+  // Vendas de hoje: saem dos lotes pelo FEFO, como no app.
+  function vendaHoje(hora, minuto, forma, itens) {
     return {
-      id,
-      quando: quando.toISOString(),
+      id: proxima++,
+      quando: momento(0, hora, minuto),
       forma,
       cancelada: false,
       itens: itens.map(([produtoId, qtd]) => {
-        const produto = produtos.find((p) => p.id === produtoId);
         const saida = saidaFefoEm(lotes, produtoId, qtd);
-        return { produtoId, nome: produto.nome, qtd, preco: produto.preco, custoTotal: saida.custoTotal, lotes: saida.usados };
+        return { produtoId, nome: achar(produtoId).nome, qtd, preco: achar(produtoId).preco, custoTotal: saida.custoTotal, lotes: saida.usados };
       }),
     };
   }
-  const v1 = venda(1, 9, 18, 'Dinheiro', [[5, 2]]);
-  const v2 = venda(2, 11, 5, 'Pix', [[1, 4], [4, 1]]);
-  const v3 = venda(3, 14, 32, 'Cartão', [[2, 2]]);
+  vendas.push(vendaHoje(9, 18, 'Dinheiro', [[5, 2]]));
+  vendas.push(vendaHoje(11, 5, 'Pix', [[1, 4], [4, 1]]));
+  vendas.push(vendaHoje(14, 32, 'Cartão', [[2, 2]]));
+  vendas.sort((a, b) => (a.quando < b.quando ? 1 : -1)); // a mais recente vem primeiro
 
-  function perda(id, dias, produtoId, qtd, custo, motivo) {
-    const dia = lerData(em(dias));
-    dia.setHours(10, 0, 0, 0);
-    return { id, quando: dia.toISOString(), produtoId, qtd, custoTotal: qtd * custo, motivo };
-  }
+  const perda = (id, dias, produtoId, qtd, custo, motivo) => ({ id, quando: momento(dias, 10, 0), produtoId, qtd, custoTotal: qtd * custo, motivo });
+  const perdas = [
+    perda(1, -3, 6, 3, 320, 'Outro'),
+    perda(2, -5, 3, 4, 550, 'Vencido'),
+    perda(3, -8, 1, 1, 120, 'Ajuste de contagem'),
+    perda(4, -12, 2, 2, 340, 'Danificado'),
+  ];
 
-  return {
-    versao: VERSAO,
-    produtos,
-    lotes,
-    vendas: [v3, v2, v1], // a mais recente vem primeiro
-    perdas: [perda(1, -5, 3, 4, 550, 'Vencido'), perda(2, -12, 2, 2, 340, 'Danificado')],
-  };
+  return { versao: VERSAO, produtos, lotes, vendas, perdas };
 }
 
 function carregarExemplo() {
