@@ -144,6 +144,24 @@ select { background: #fff; }
   font-weight: 600;
 }
 .chip[aria-pressed="true"] { background: var(--verde); color: #fff; }
+.barra { display: flex; flex-direction: column; gap: 12px; }
+.filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.busca { flex: 1 1 240px; }
+.botao-filtro {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--verde);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--verde);
+  font-size: 14px;
+  font-weight: 600;
+}
+.botao-filtro[aria-pressed="true"] { background: var(--verde); color: #fff; }
+.nota { font-size: 13px; color: var(--texto-suave); }
+.nota:empty { display: none; }
+.atencao { font-size: 14px; font-weight: 600; color: #7a3500; }
+.atencao:empty { display: none; }
 .lote-linha {
   display: flex;
   align-items: center;

@@ -95,9 +95,42 @@ function infoValidade(validade) {
 
 const CLASSE_SITUACAO = { 'Normal': 'normal', 'Estoque baixo': 'baixo', 'Esgotado': 'esgotado', 'Só vencido': 'esgotado' };
 
-// Produtos que aparecem nas telas (arquivados somem; o arquivar chega na etapa 3b).
+// Produtos que aparecem nas telas. Arquivados somem, mas as vendas antigas continuam.
 function produtosAtivos() {
   return dados.produtos.filter((p) => !p.arquivado);
+}
+
+function produtosArquivados() {
+  return dados.produtos.filter((p) => p.arquivado);
+}
+
+function categoriasDe(produtos) {
+  return [...new Set(produtos.map((p) => p.categoria))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+// Busca por nome (sem acento nem maiúscula) e categoria.
+function passaFiltro(produto, busca, categoria) {
+  return (!categoria || produto.categoria === categoria)
+    && (!busca || chaveNome(produto.nome).includes(chaveNome(busca)));
+}
+
+// Alerta = situação diferente de Normal, ou algum lote vencido / perto de vencer.
+function temAlerta(produto) {
+  if (situacao(produto) !== 'Normal') return true;
+  return lotesDe(produto.id).some((l) => {
+    const k = infoValidade(l.validade).k;
+    return l.qtd > 0 && (k === 'venc' || k === 'perto');
+  });
+}
+
+// Chips de categoria: "Todas" e uma por categoria. Cada tela guarda a sua escolha.
+function desenharChips(destino, categorias, atual, escolher) {
+  const nomes = ['', ...categorias];
+  $(destino).replaceChildren(...nomes.map((nome) => {
+    const botao = botaoDe(nome || 'Todas', 'chip', () => escolher(nome));
+    botao.setAttribute('aria-pressed', atual === nome);
+    return botao;
+  }));
 }
 
 // ---------- Lista de produtos ----------
@@ -132,14 +165,57 @@ function linhaProduto(produto) {
   );
 
   const acoes = elemento('div', '', 'acoes');
-  acoes.append(
-    botaoDe('Novo lote', 'botao', () => abrirPainel('lote', produto.id)),
-    botaoDe('Lotes', 'botao', () => abrirPainel('lotes', produto.id)),
-    botaoDe('Editar', 'botao', () => abrirPainel('editar', produto.id)),
-  );
+  if (produto.arquivado) {
+    acoes.append(botaoDe('Reativar', 'botao', () => {
+      produto.arquivado = false;
+      concluir(produto.nome + ' reativado.');
+    }));
+  } else {
+    acoes.append(
+      botaoDe('Novo lote', 'botao', () => abrirPainel('lote', produto.id)),
+      botaoDe('Lotes', 'botao', () => abrirPainel('lotes', produto.id)),
+      botaoDe('Editar', 'botao', () => abrirPainel('editar', produto.id)),
+    );
+  }
   linha.insertCell().append(acoes);
   return linha;
 }
+
+// ---------- Produtos: busca, filtros e arquivados ----------
+
+// Cada tela tem o seu próprio estado de filtro.
+const filtroP = { busca: '', categoria: '', soAlerta: false, verArquivados: false };
+
+function desenharProdutos() {
+  const ativos = produtosAtivos();
+  const arquivados = produtosArquivados();
+  if (arquivados.length === 0) filtroP.verArquivados = false;
+  const categorias = categoriasDe(ativos);
+  if (filtroP.categoria && !categorias.includes(filtroP.categoria)) filtroP.categoria = '';
+
+  const base = filtroP.verArquivados ? arquivados : ativos;
+  const linhas = base.filter((p) => passaFiltro(p, filtroP.busca, filtroP.categoria) && (!filtroP.soAlerta || temAlerta(p)));
+
+  const temAlgum = dados.produtos.length > 0;
+  $('sem-produtos').hidden = temAlgum;
+  $('carregar-exemplo').hidden = !appVazio();
+  $('barra-p').hidden = !temAlgum;
+  $('com-produtos').hidden = linhas.length === 0;
+  $('sem-resultado-p').hidden = !temAlgum || linhas.length > 0;
+  $('lista-produtos').replaceChildren(...linhas.map(linhaProduto));
+
+  desenharChips('chips-p', categorias, filtroP.categoria, (c) => { filtroP.categoria = c; desenharProdutos(); });
+  $('so-alerta').setAttribute('aria-pressed', filtroP.soAlerta);
+  $('alterna-arq').hidden = arquivados.length === 0;
+  $('alterna-arq').textContent = filtroP.verArquivados ? 'Ver produtos ativos' : 'Ver arquivados (' + arquivados.length + ')';
+  $('contagem-p').textContent = 'Mostrando ' + linhas.length + ' de ' + plural(base.length, 'produto', 'produtos')
+    + (filtroP.verArquivados ? ' arquivados' : '');
+}
+
+$('busca-p').addEventListener('input', () => { filtroP.busca = $('busca-p').value; desenharProdutos(); });
+$('so-alerta').addEventListener('click', () => { filtroP.soAlerta = !filtroP.soAlerta; desenharProdutos(); });
+$('alterna-arq').addEventListener('click', () => { filtroP.verArquivados = !filtroP.verArquivados; desenharProdutos(); });
+$('abrir-cats').addEventListener('click', () => abrirPainel('cats'));
 
 // Faixa de resumo no topo de Produtos.
 function desenharAlertas() {
@@ -160,11 +236,7 @@ function desenharAlertas() {
 
 // Atualiza a tela com o que está salvo.
 function desenhar() {
-  const ativos = produtosAtivos();
-  $('sem-produtos').hidden = ativos.length > 0;
-  $('com-produtos').hidden = ativos.length === 0;
-  $('carregar-exemplo').hidden = !appVazio();
-  $('lista-produtos').replaceChildren(...ativos.map(linhaProduto));
+  desenharProdutos();
   desenharAlertas();
   desenharVenda();
   desenharCaixa();
@@ -175,6 +247,7 @@ function desenhar() {
 // Qual formulário está aberto. tipos: novo, editar, lote, lotes, editlote, perda.
 let painel = { tipo: 'novo', id: null, loteId: null, deLotes: false };
 let confirmarDescarte = false;
+let confirmarArquivar = false;
 let catEscolhida = '';
 let criandoCat = false;
 
@@ -240,9 +313,35 @@ function desenharLotes() {
   $('descartar').textContent = confirmarDescarte ? 'Clique de novo para descartar' : 'Descartar vencidos';
 }
 
-function abrirPainel(tipo, id = null, loteId = null, deLotes = false) {
-  painel = { tipo, id, loteId, deLotes };
+// Lista do painel "Categorias": nome, quantos produtos e o botão Renomear.
+function desenharListaCategorias() {
+  const linhas = categorias().map((nome) => {
+    const doGrupo = dados.produtos.filter((p) => p.categoria === nome);
+    const ativos = doGrupo.filter((p) => !p.arquivado).length;
+    const arquivados = doGrupo.length - ativos;
+    const texto = elemento('div', '');
+    texto.append(
+      elemento('strong', nome),
+      elemento('span', plural(ativos, 'produto', 'produtos') + (arquivados ? ' (+ ' + plural(arquivados, 'arquivado', 'arquivados') + ')' : ''), 'detalhe'),
+    );
+    const linha = elemento('div', '', 'lote-linha');
+    linha.append(texto, botaoDe('Renomear', 'botao', () => abrirPainel('renomear', null, null, false, nome)));
+    return linha;
+  });
+  $('lista-cats').replaceChildren(...linhas);
+}
+
+// Ao digitar o novo nome, avisa se vai juntar com outra categoria.
+function atualizarInfoRenomear() {
+  const nome = $('cat-nome').value.trim();
+  const outra = nome && categorias().find((c) => c !== painel.cat && chaveCategoria(c) === chaveCategoria(nome));
+  $('cat-info').textContent = outra ? 'Vai juntar com "' + outra + '".' : '';
+}
+
+function abrirPainel(tipo, id = null, loteId = null, deLotes = false, cat = null) {
+  painel = { tipo, id, loteId, deLotes, cat };
   confirmarDescarte = false;
+  confirmarArquivar = false;
   const produto = produtoDoPainel();
   const lote = loteDoPainel();
   const formProduto = tipo === 'novo' || tipo === 'editar';
@@ -254,16 +353,22 @@ function abrirPainel(tipo, id = null, loteId = null, deLotes = false) {
   $('painel-titulo').textContent = {
     novo: 'Novo produto', editar: 'Editar produto', lote: 'Novo lote',
     lotes: produto ? 'Lotes de ' + produto.nome : '', perda: 'Registrar perda', editlote: 'Editar lote',
+    cats: 'Categorias', renomear: 'Renomear categoria',
   }[tipo];
   $('salvar').textContent = {
     novo: 'Cadastrar', editar: 'Salvar', lote: 'Adicionar lote', perda: 'Confirmar', editlote: 'Salvar lote',
+    renomear: 'Renomear',
   }[tipo] || '';
 
   $('campos-produto').hidden = !formProduto;
   $('campos-lote').hidden = !formLote;
   $('campos-perda').hidden = tipo !== 'perda';
   $('bloco-lotes').hidden = tipo !== 'lotes';
-  $('salvar').hidden = tipo === 'lotes';
+  $('bloco-cats').hidden = tipo !== 'cats';
+  $('campos-renomear').hidden = tipo !== 'renomear';
+  $('salvar').hidden = tipo === 'lotes' || tipo === 'cats';
+  $('arquivar').hidden = tipo !== 'editar';
+  $('arquivar').textContent = 'Arquivar produto';
   $('novo-lote').hidden = tipo !== 'lotes';
   $('descartar').hidden = true;
   $('voltar').hidden = tipo === 'novo';
@@ -286,6 +391,8 @@ function abrirPainel(tipo, id = null, loteId = null, deLotes = false) {
   }
   if (tipo === 'perda') $('mov-info').textContent = produto.nome + ' · lote com ' + lote.qtd + ' un.';
   if (tipo === 'lotes') desenharLotes();
+  if (tipo === 'cats') desenharListaCategorias();
+  if (tipo === 'renomear') $('cat-nome').value = cat;
   if (tipo !== 'novo') $('painel').scrollIntoView({ block: 'nearest' });
 }
 
@@ -410,9 +517,35 @@ function salvarProduto() {
   concluir(nome + ' cadastrado.' + (r.vazio ? '' : avisoCusto(r.custo, preco)));
 }
 
+// Renomear categoria. Se o novo nome for igual ao de outra, as duas se juntam.
+function salvarRenomear() {
+  const nome = $('cat-nome').value.trim().replace(/\s+/g, ' ');
+  if (!nome) return falhar('Digite o novo nome.');
+  const antigo = painel.cat;
+  const outra = categorias().find((c) => c !== antigo && chaveCategoria(c) === chaveCategoria(nome));
+  const final = outra || capitalizar(nome);
+  dados.produtos.forEach((p) => { if (p.categoria === antigo) p.categoria = final; });
+  concluir(outra ? '"' + antigo + '" foi juntada com "' + outra + '".' : 'Categoria renomeada para "' + final + '".', 'cats');
+}
+
+$('cat-nome').addEventListener('input', atualizarInfoRenomear);
+
+$('arquivar').addEventListener('click', () => {
+  if (!confirmarArquivar) {
+    confirmarArquivar = true;
+    $('arquivar').textContent = 'Clique de novo para arquivar';
+    return;
+  }
+  const produto = produtoDoPainel();
+  produto.arquivado = true;
+  delete carrinho[produto.id];
+  concluir(produto.nome + ' arquivado. As vendas antigas continuam nos relatórios.');
+});
+
 $('form-painel').addEventListener('submit', (evento) => {
   evento.preventDefault();
-  if (painel.tipo === 'editlote') salvarEditarLote();
+  if (painel.tipo === 'renomear') salvarRenomear();
+  else if (painel.tipo === 'editlote') salvarEditarLote();
   else if (painel.tipo === 'perda') salvarPerda();
   else if (painel.tipo === 'lote') salvarNovoLote();
   else salvarProduto();
@@ -424,6 +557,7 @@ $('form-painel').addEventListener('input', () => { $('erro').textContent = ''; }
 $('voltar').addEventListener('click', () => {
   const volta = painel.tipo === 'perda' || painel.tipo === 'editlote' || (painel.tipo === 'lote' && painel.deLotes);
   if (volta) abrirPainel('lotes', painel.id);
+  else if (painel.tipo === 'renomear') abrirPainel('cats');
   else abrirPainel('novo');
 });
 

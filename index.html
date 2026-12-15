@@ -30,11 +30,26 @@
           <p class="vazio">Nenhum produto cadastrado.</p>
           <button type="button" id="carregar-exemplo" class="botao-principal">Carregar exemplo</button>
         </div>
+        <div id="barra-p" class="barra" hidden>
+          <div class="filtros">
+            <label class="busca">Buscar produto<input id="busca-p" type="search" placeholder="Digite o nome"></label>
+            <button type="button" id="so-alerta" class="botao-filtro" aria-pressed="false">Só com alerta</button>
+          </div>
+          <div id="chips-p" class="chips" role="group" aria-label="Categoria"></div>
+          <div class="acoes">
+            <button type="button" id="abrir-cats" class="botao">Gerenciar categorias</button>
+            <button type="button" id="alterna-arq" class="botao" hidden></button>
+          </div>
+          <span id="contagem-p" class="nota"></span>
+        </div>
         <div id="com-produtos" class="cartao tabela" hidden>
           <table>
             <thead><tr><th scope="col">Produto</th><th scope="col">Estoque</th><th scope="col">Validade</th><th scope="col">Ações</th></tr></thead>
             <tbody id="lista-produtos"></tbody>
           </table>
+        </div>
+        <div id="sem-resultado-p" class="cartao" hidden>
+          <p class="vazio">Nenhum produto encontrado. Mude a busca ou a categoria.</p>
         </div>
       </section>
       <section id="painel" class="cartao lateral">
@@ -67,6 +82,14 @@
               </select>
             </label>
           </div>
+          <div id="bloco-cats" hidden>
+            <p class="nota">Para juntar duas categorias, renomeie uma com o nome da outra.</p>
+            <div id="lista-cats"></div>
+          </div>
+          <div id="campos-renomear" class="campos" hidden>
+            <label>Novo nome<input id="cat-nome" type="text"></label>
+            <span id="cat-info" class="atencao"></span>
+          </div>
           <div id="bloco-lotes" hidden>
             <p id="sem-lotes" class="vazio">Nenhum lote com estoque.</p>
             <div id="lista-lotes"></div>
@@ -76,6 +99,7 @@
           <button type="button" id="novo-lote" class="botao-principal" hidden>Novo lote</button>
           <button type="button" id="descartar" class="botao perigo" hidden>Descartar vencidos</button>
           <button type="button" id="voltar" class="botao" hidden>Voltar</button>
+          <button type="button" id="arquivar" class="botao perigo" hidden>Arquivar produto</button>
           <span id="aviso" class="sucesso" role="status"></span>
         </form>
       </section>
