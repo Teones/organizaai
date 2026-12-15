@@ -147,6 +147,7 @@ select { background: #fff; }
 .barra { display: flex; flex-direction: column; gap: 12px; }
 .filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 .busca { flex: 1 1 240px; }
+.dia { width: 200px; }
 .botao-filtro {
   min-height: 44px;
   padding: 0 16px;

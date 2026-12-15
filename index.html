@@ -149,7 +149,12 @@
     </div>
 
     <div id="tela-caixa" class="tela" hidden>
-      <h1>Caixa de hoje</h1>
+      <h1 id="titulo-caixa">Caixa de hoje</h1>
+      <div class="filtros">
+        <label class="dia">Ver outro dia<input id="dia-caixa" type="date"></label>
+        <button type="button" id="voltar-hoje" class="botao" hidden>Voltar para hoje</button>
+      </div>
+      <span id="nota-caixa" class="nota"></span>
       <div class="resumo">
         <div class="cartao"><span>Total do dia</span><strong id="total-dia">R$ 0,00</strong></div>
         <div class="cartao"><span>Pix</span><strong id="total-pix">R$ 0,00</strong></div>
@@ -158,7 +163,7 @@
       </div>
       <span id="aviso-caixa" class="sucesso" role="status"></span>
       <div id="sem-vendas" class="cartao">
-        <p class="vazio">Nenhuma venda hoje.</p>
+        <p id="texto-sem-vendas" class="vazio">Nenhuma venda hoje.</p>
       </div>
       <div id="com-vendas" class="cartao tabela" hidden>
         <table>

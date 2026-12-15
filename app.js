@@ -744,7 +744,8 @@ function cancelarVenda(venda) {
     : 'Venda cancelada. ' + plural(semLote, 'unidade voltou', 'unidades voltaram') + ' num lote novo (sem validade, custo 0), porque o lote de origem não é conhecido.';
 }
 
-function linhaVenda(venda) {
+// podeCancelar: só no caixa de hoje. Outros dias são somente consulta.
+function linhaVenda(venda, podeCancelar) {
   const linha = document.createElement('tr');
   if (venda.cancelada) linha.className = 'cancelada';
 
@@ -763,7 +764,7 @@ function linhaVenda(venda) {
   const acao = linha.insertCell();
   if (venda.cancelada) {
     acao.append(elemento('span', 'Cancelada', 'marca-cancelada'));
-  } else {
+  } else if (podeCancelar) {
     const confirmando = confirmarVenda === venda.id;
     acao.append(botaoDe(confirmando ? 'Confirmar' : 'Cancelar', confirmando ? 'botao perigo' : 'botao', () => {
       $('aviso-caixa').textContent = '';
@@ -779,20 +780,56 @@ function linhaVenda(venda) {
   return linha;
 }
 
+// Dia que o Caixa mostra ('AAAA-MM-DD'). Vazio = hoje.
+let diaCaixa = '';
+
+function diaEscolhido() {
+  const hoje = hojeIso();
+  // Data inválida ou no futuro volta para hoje.
+  if (!diaCaixa || lerData(diaCaixa) === null || diaCaixa > hoje) return hoje;
+  return diaCaixa;
+}
+
 function desenharCaixa() {
-  const hoje = dados.vendas.filter((venda) => ehHoje(venda.quando));
-  const validas = hoje.filter((venda) => !venda.cancelada);
+  const dia = diaEscolhido();
+  const eHoje = dia === hojeIso();
+  // O dia é comparado no horário local do aparelho.
+  const doDia = dados.vendas
+    .filter((venda) => isoDe(new Date(venda.quando)) === dia)
+    .sort((a, b) => (a.quando < b.quando ? 1 : -1));
+  const validas = doDia.filter((venda) => !venda.cancelada);
   const somar = (lista) => real(lista.reduce((soma, venda) => soma + valorDaVenda(venda), 0));
+
+  $('titulo-caixa').textContent = eHoje ? 'Caixa de hoje' : 'Caixa de ' + dma(dia);
+  $('dia-caixa').max = hojeIso();
+  $('dia-caixa').value = dia;
+  $('voltar-hoje').hidden = eHoje;
+  $('nota-caixa').textContent = eHoje ? '' : 'Dias anteriores são só para consulta.';
+  $('texto-sem-vendas').textContent = eHoje ? 'Nenhuma venda hoje.' : 'Nenhuma venda neste dia.';
 
   $('total-dia').textContent = somar(validas);
   $('total-pix').textContent = somar(validas.filter((v) => v.forma === 'Pix'));
   $('total-dinheiro').textContent = somar(validas.filter((v) => v.forma === 'Dinheiro'));
   $('total-cartao').textContent = somar(validas.filter((v) => v.forma === 'Cartão'));
 
-  $('sem-vendas').hidden = hoje.length > 0;
-  $('com-vendas').hidden = hoje.length === 0;
-  $('lista-vendas').replaceChildren(...hoje.map(linhaVenda));
+  $('sem-vendas').hidden = doDia.length > 0;
+  $('com-vendas').hidden = doDia.length === 0;
+  $('lista-vendas').replaceChildren(...doDia.map((venda) => linhaVenda(venda, eHoje)));
 }
+
+$('dia-caixa').addEventListener('change', () => {
+  diaCaixa = $('dia-caixa').value;
+  confirmarVenda = null;
+  $('aviso-caixa').textContent = '';
+  desenharCaixa();
+});
+
+$('voltar-hoje').addEventListener('click', () => {
+  diaCaixa = '';
+  confirmarVenda = null;
+  $('aviso-caixa').textContent = '';
+  desenharCaixa();
+});
 
 // ---------- Backup ----------
 
