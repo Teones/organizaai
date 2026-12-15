@@ -271,17 +271,24 @@ function saidaFefo(produtoId, qtd) {
 }
 
 // Cancelar venda: devolve cada quantidade ao lote de onde saiu.
-// Devolve quantas unidades não tinham lote para voltar (vendas antigas).
+// Unidades sem lote de origem (vendas antigas, ou lote que não existe mais)
+// voltam num lote novo: sem validade, custo 0, entrada hoje.
+// Devolve quantas unidades foram para esse lote novo.
 function devolverVenda(venda) {
   let semLote = 0;
   venda.itens.forEach((item) => {
     const devolvidas = item.lotes.reduce((soma, u) => soma + u.qtd, 0);
+    let faltam = item.qtd - devolvidas;
     item.lotes.forEach((u) => {
       const lote = dados.lotes.find((l) => l.id === u.loteId);
       if (lote) lote.qtd += u.qtd;
-      else semLote += u.qtd;
+      else faltam += u.qtd;
     });
-    semLote += item.qtd - devolvidas;
+    if (faltam > 0) {
+      const proximo = dados.lotes.reduce((m, l) => Math.max(m, l.id), 0) + 1;
+      dados.lotes.push({ id: proximo, produtoId: item.produtoId, qtd: faltam, custo: 0, validade: null, entrada: hojeIso() });
+      semLote += faltam;
+    }
   });
   return semLote;
 }
