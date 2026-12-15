@@ -108,10 +108,19 @@
     <div id="tela-venda" class="tela colunas" hidden>
       <section class="principal">
         <h1>Nova venda</h1>
+        <div id="barra-v" class="barra" hidden>
+          <div class="filtros">
+            <label class="busca">Buscar produto<input id="busca-v" type="search" placeholder="Digite o nome"></label>
+          </div>
+          <div id="chips-v" class="chips" role="group" aria-label="Categoria"></div>
+        </div>
         <div id="sem-venda" class="cartao">
           <p class="vazio">Nenhum produto para vender.</p>
         </div>
         <div id="lista-venda" class="produtos-venda"></div>
+        <div id="sem-resultado-v" class="cartao" hidden>
+          <p class="vazio">Nenhum produto encontrado.</p>
+        </div>
       </section>
       <section id="carrinho" class="cartao lateral carrinho">
         <h2>Itens da venda</h2>
@@ -124,6 +133,10 @@
             <button type="button" class="forma" data-forma="Dinheiro" aria-pressed="false">Dinheiro</button>
             <button type="button" class="forma" data-forma="Cartão" aria-pressed="false">Cartão</button>
           </div>
+        </div>
+        <div id="bloco-troco" class="troco" hidden>
+          <label>Valor recebido (R$)<input id="recebido" type="text" inputmode="decimal"></label>
+          <span id="troco" class="troco-txt" role="status"></span>
         </div>
         <div class="total">
           <span>Total</span>

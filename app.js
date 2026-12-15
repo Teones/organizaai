@@ -641,25 +641,58 @@ function linhaCarrinho({ produto, qtd }) {
   return linha;
 }
 
+// Busca e categoria da tela de Venda (separadas das de Produtos).
+const filtroV = { busca: '', categoria: '' };
+
+// Troco: só em Dinheiro. Não bloqueia a venda.
+function textoTroco(totalCentavos) {
+  const texto = $('recebido').value;
+  if (!texto.trim()) return { texto: 'Informe quanto o cliente deu para ver o troco.', falta: false };
+  const recebido = lerPreco(texto);
+  if (Number.isNaN(recebido)) return { texto: 'Valor inválido. Exemplo: 50,00', falta: false };
+  if (recebido >= totalCentavos) return { texto: 'Troco: ' + real(recebido - totalCentavos), falta: false };
+  return { texto: 'Faltam ' + real(totalCentavos - recebido), falta: true };
+}
+
 function desenharVenda() {
   const ativos = produtosAtivos();
   const itens = itensDoCarrinho();
-  const total = real(itens.reduce((soma, i) => soma + i.produto.preco * i.qtd, 0));
+  const totalCentavos = itens.reduce((soma, i) => soma + i.produto.preco * i.qtd, 0);
+  const total = real(totalCentavos);
 
+  const categorias = categoriasDe(ativos);
+  if (filtroV.categoria && !categorias.includes(filtroV.categoria)) filtroV.categoria = '';
+  const visiveis = ativos.filter((p) => passaFiltro(p, filtroV.busca, filtroV.categoria));
+
+  $('barra-v').hidden = ativos.length === 0;
+  desenharChips('chips-v', categorias, filtroV.categoria, (c) => { filtroV.categoria = c; desenharVenda(); });
   $('sem-venda').hidden = ativos.length > 0;
-  $('lista-venda').replaceChildren(...ativos.map(cartaoVenda));
+  $('sem-resultado-v').hidden = ativos.length === 0 || visiveis.length > 0;
+  $('lista-venda').replaceChildren(...visiveis.map(cartaoVenda));
   $('itens-carrinho').replaceChildren(...itens.map(linhaCarrinho));
   $('carrinho-vazio').hidden = itens.length > 0;
   $('total-venda').textContent = total;
   $('finalizar').disabled = itens.length === 0;
   $('atalho').hidden = itens.length === 0;
   $('atalho').textContent = 'Ver venda · ' + total;
+
+  const mostraTroco = formaPagamento === 'Dinheiro' && itens.length > 0;
+  $('bloco-troco').hidden = !mostraTroco;
+  if (mostraTroco) {
+    const troco = textoTroco(totalCentavos);
+    $('troco').textContent = troco.texto;
+    $('troco').className = 'troco-txt' + (troco.falta ? ' falta' : '');
+  }
 }
+
+$('busca-v').addEventListener('input', () => { filtroV.busca = $('busca-v').value; desenharVenda(); });
+$('recebido').addEventListener('input', desenharVenda);
 
 document.querySelectorAll('.forma').forEach((botao) => {
   botao.addEventListener('click', () => {
     formaPagamento = botao.dataset.forma;
     document.querySelectorAll('.forma').forEach((b) => b.setAttribute('aria-pressed', b === botao));
+    desenharVenda();
   });
 });
 
@@ -681,6 +714,7 @@ $('finalizar').addEventListener('click', () => {
     itens: itensVenda,
   });
   carrinho = {};
+  $('recebido').value = '';
   salvarDados();
   desenhar();
   // O painel de produtos pode estar mostrando o estoque antigo.
@@ -820,6 +854,7 @@ $('importar').addEventListener('click', () => {
   dados = backupPendente;
   salvarDados();
   carrinho = {};
+  $('recebido').value = '';
   confirmarVenda = null;
   limparBackup();
   desenhar();

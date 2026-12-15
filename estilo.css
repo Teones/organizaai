@@ -162,6 +162,9 @@ select { background: #fff; }
 .nota:empty { display: none; }
 .atencao { font-size: 14px; font-weight: 600; color: #7a3500; }
 .atencao:empty { display: none; }
+.troco { display: flex; flex-direction: column; gap: 8px; }
+.troco-txt { font-size: 15px; font-weight: 600; color: var(--verde); }
+.troco-txt.falta { color: #8f1d12; }
 .lote-linha {
   display: flex;
   align-items: center;
